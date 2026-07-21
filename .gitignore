@@ -1,0 +1,80 @@
+# ==============================
+# FILE BÍ MẬT
+# ==============================
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# ==============================
+# REACT / NODE
+# ==============================
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ==============================
+# LARAVEL / PHP
+# ==============================
+vendor/
+**/vendor/
+backend/storage/logs/*
+backend/storage/framework/cache/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/bootstrap/cache/*.php
+backend/public/storage
+
+# Giữ cấu trúc thư mục Laravel
+!backend/storage/logs/.gitignore
+!backend/storage/framework/cache/.gitignore
+!backend/storage/framework/sessions/.gitignore
+!backend/storage/framework/views/.gitignore
+!backend/bootstrap/cache/.gitignore
+
+# ==============================
+# PYTHON / AI
+# ==============================
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+
+# ==============================
+# DATABASE BACKUP
+# Không đưa database thật lên GitHub
+# ==============================
+*.sql
+*.sqlite
+*.sqlite3
+
+# ==============================
+# EDITOR / HỆ ĐIỀU HÀNH
+# ==============================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+# Python virtual environments
+**/.venv/
+**/venv/
+**/env/
+
+# Python cache
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+**/.pytest_cache/
+# Compressed backup files
+*.rar

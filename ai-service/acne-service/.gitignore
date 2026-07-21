@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+static/results/*
+!static/results/.gitkeep

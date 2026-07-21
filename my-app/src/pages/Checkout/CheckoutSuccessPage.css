@@ -1,0 +1,341 @@
+/* src/pages/Checkout/CheckoutSuccessPage.css */
+
+.success-page {
+  background: #f5f7fc;
+  min-height: calc(60vh - 90px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+}
+
+.success-box {
+  width: min(520px, 100%);
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 56px 46px;
+  text-align: center;
+  box-shadow: 0 18px 50px rgba(21, 45, 92, 0.12);
+  border: 1px solid #edf2fb;
+}
+
+.success-icon-wrap {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: #dcfce7;
+  margin: 0 auto 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.success-icon {
+  font-size: 46px;
+  color: #16a34a;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.success-box h1 {
+  font-size: 36px;
+  font-weight: 900;
+  color: #101936;
+  margin: 0 0 16px;
+  letter-spacing: -0.5px;
+}
+
+.success-box p {
+  font-size: 18px;
+  line-height: 1.65;
+  color: #6b7280;
+  margin: 0 0 26px;
+}
+
+.success-box p strong {
+  color: #101936;
+}
+
+.success-code {
+  background: linear-gradient(180deg, #f0f9ff 0%, #eaf6ff 100%);
+  border: 1.5px solid #9fd4ff;
+  border-radius: 14px;
+  padding: 18px 22px;
+  margin: 0 auto 14px;
+  color: #0369a1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.success-code span {
+  font-size: 15px;
+  color: #0369a1;
+  font-weight: 700;
+}
+
+.success-code strong {
+  font-size: 23px;
+  font-weight: 900;
+  color: #005c9f;
+  letter-spacing: 0.6px;
+  word-break: break-word;
+}
+
+.success-note {
+  color: #8b95a8;
+  font-size: 14px;
+  margin-bottom: 30px;
+}
+
+.success-actions {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.btn-home,
+.btn-orders {
+  min-width: 150px;
+  height: 52px;
+  padding: 0 24px;
+  border-radius: 14px;
+  text-decoration: none;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: 0.2s ease;
+}
+
+.btn-home {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.btn-home:hover {
+  background: #e5e7eb;
+  transform: translateY(-1px);
+}
+
+.btn-orders {
+  background: #1e4fd8;
+  color: #ffffff;
+  box-shadow: 0 10px 22px rgba(30, 79, 216, 0.24);
+}
+
+.btn-orders:hover {
+  background: #1740b6;
+  transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+  .success-page {
+    padding: 44px 16px;
+  }
+
+  .success-box {
+    padding: 42px 22px;
+    border-radius: 18px;
+  }
+
+  .success-box h1 {
+    font-size: 28px;
+  }
+
+  .success-box p {
+    font-size: 16px;
+  }
+
+  .success-code strong {
+    font-size: 18px;
+  }
+
+  .success-actions {
+    flex-direction: column;
+  }
+
+  .btn-home,
+  .btn-orders {
+    width: 100%;
+  }
+}
+/* ===== PAYMENT STATUS / BANK QR ===== */
+.success-page {
+  min-height: calc(100vh - 90px);
+  padding: 46px 16px;
+}
+
+.success-box {
+  width: min(620px, 100%);
+}
+
+.success-box.payment-pending .success-icon-wrap {
+  background: #eaf4ff;
+}
+
+.success-box.payment-pending .success-icon {
+  color: #1769aa;
+}
+
+.success-box.payment-failed .success-icon-wrap {
+  background: #fee8e7;
+}
+
+.success-box.payment-failed .success-icon {
+  color: #c7352c;
+}
+
+.success-box.payment-expired .success-icon-wrap {
+  background: #fff3d9;
+}
+
+.success-box.payment-expired .success-icon {
+  color: #a86600;
+}
+
+.payment-loading-text {
+  color: #54708f !important;
+  font-size: 15px !important;
+}
+
+.bank-payment-panel {
+  margin: 24px 0 26px;
+  padding: 22px;
+  border: 1px solid #dce9f8;
+  border-radius: 18px;
+  background: #f8fbff;
+}
+
+.payment-countdown {
+  margin-bottom: 16px;
+  color: #5a6f89;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.payment-countdown strong {
+  color: #c83f34;
+  font-size: 22px;
+  letter-spacing: 0.8px;
+}
+
+.bank-qr-image {
+  display: block;
+  width: min(360px, 100%);
+  height: auto;
+  margin: 0 auto 20px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #d8e7f7;
+}
+
+.bank-payment-details {
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+
+.bank-payment-details > div {
+  display: grid;
+  grid-template-columns: 145px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #e4edf8;
+}
+
+.bank-payment-details span {
+  color: #708098;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.bank-payment-details strong,
+.bank-payment-details button {
+  color: #183b65;
+  font-size: 14px;
+  font-weight: 900;
+  text-align: right;
+  word-break: break-word;
+}
+
+.bank-payment-details button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bank-payment-details button:hover {
+  color: #075dac;
+  text-decoration: underline;
+}
+
+.copy-notice {
+  margin-top: 12px;
+  color: #16814b;
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.bank-warning {
+  margin: 16px 0 0 !important;
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: #8a5811 !important;
+  background: #fff9e9;
+  border: 1px solid #f2dfaa;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+.btn-vnpay {
+  width: 100%;
+  min-height: 50px;
+  margin: 10px 0 22px;
+  padding: 12px 18px;
+  border-radius: 13px;
+  background: #0d5aa7;
+  color: #fff;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  box-shadow: 0 9px 20px rgba(13, 90, 167, 0.2);
+}
+
+.btn-vnpay:hover {
+  background: #08477f;
+}
+
+.payment-status-error {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: #a3342d;
+  background: #fff4f2;
+  border: 1px solid #ffd1cc;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .bank-payment-panel {
+    padding: 16px;
+  }
+
+  .bank-payment-details > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .bank-payment-details strong,
+  .bank-payment-details button {
+    text-align: left;
+  }
+}

@@ -1,0 +1,705 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Product;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+
+class ProductController extends Controller
+{
+    /**
+     * GET /api/products
+     * Trang chủ: 8 sản phẩm có khuyến mãi ngẫu nhiên - giữ nguyên chức năng user.
+     */
+    public function index(): JsonResponse
+    {
+        $products = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
+            ->whereHas('promotions', function ($query) {
+                $query->where('start_date', '<=', now())
+                    ->where('end_date', '>=', now());
+            })
+            ->inRandomOrder()
+            ->take(8)
+            ->get();
+
+        $this->applyLocale($products);
+
+        return response()->json($products);
+    }
+
+    /**
+     * GET /api/products/all
+     * Trang /products: tất cả sản phẩm, hỗ trợ filter + sort + phân trang - giữ nguyên chức năng user.
+     */
+    public function all(Request $request): JsonResponse
+    {
+        $query = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
+            ->where('is_active', true);
+
+        if ($request->filled('category')) {
+            $ids = array_filter(explode(',', $request->category));
+            if (count($ids)) {
+                $query->whereIn('category_id', $ids);
+            }
+        }
+
+        if ($request->filled('brand')) {
+            $ids = array_filter(explode(',', $request->brand));
+            if (count($ids)) {
+                $query->whereIn('brand_id', $ids);
+            }
+        }
+
+        if ($request->filled('min_price')) {
+            $query->where('price', '>=', (float) $request->min_price);
+        }
+        if ($request->filled('max_price')) {
+            $query->where('price', '<=', (float) $request->max_price);
+        }
+
+        match ($request->input('sort', '')) {
+            'price_asc'  => $query->orderBy('price', 'asc'),
+            'price_desc' => $query->orderBy('price', 'desc'),
+            'newest'     => $query->orderBy('id', 'desc'),
+            'popular'    => $query->orderBy('sold_count', 'desc'),
+            default      => $query->orderBy('id', 'desc'),
+        };
+
+        $perPage = min((int) $request->input('per_page', 12), 100);
+        $result  = $query->paginate($perPage);
+
+        $items = collect($result->items());
+        $this->applyLocale($items);
+
+        return response()->json([
+            'data'         => $items->values(),
+            'total'        => $result->total(),
+            'per_page'     => $result->perPage(),
+            'current_page' => $result->currentPage(),
+            'last_page'    => $result->lastPage(),
+        ]);
+    }
+
+    /**
+     * GET /api/products/{id}
+     * Chi tiết sản phẩm phía user - giữ nguyên.
+     */
+    public function show(int $id): JsonResponse
+    {
+        $product = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
+            ->findOrFail($id);
+
+        if (App::getLocale() === 'en') {
+            if (!empty($product->name_en))        $product->name        = $product->name_en;
+            if (!empty($product->description_en)) $product->description = $product->description_en;
+        }
+
+        return response()->json($product);
+    }
+
+    /**
+     * GET /api/flashsale/products
+     * Flash sale phía user - giữ nguyên.
+     */
+    public function flashSaleProducts(): JsonResponse
+    {
+        $now = Carbon::now();
+
+        $products = Product::with(['brand', 'category', 'images', 'reviews'])
+            ->join('promotion_products', 'products.id', '=', 'promotion_products.product_id')
+            ->join('promotions', 'promotions.id', '=', 'promotion_products.promotion_id')
+            ->where('promotions.start_date', '<=', $now)
+            ->where('promotions.end_date', '>=', $now)
+            ->select(
+                'products.*',
+                'promotions.discount_value',
+                'promotions.start_date',
+                'promotions.end_date'
+            )
+            ->distinct()
+            ->get();
+
+        return response()->json($products);
+    }
+
+    /**
+     * GET /api/products/search/{keyword}
+     * Tìm kiếm phía user - giữ nguyên.
+     */
+    public function search($keyword): JsonResponse
+    {
+        $products = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
+            ->where('name', 'LIKE', "%{$keyword}%")
+            ->orWhere('name_en', 'LIKE', "%{$keyword}%")
+            ->orWhereHas('brand', fn($q) => $q->where('name', 'LIKE', "%{$keyword}%"))
+            ->orWhereHas('category', fn($q) => $q
+                ->where('name', 'LIKE', "%{$keyword}%")
+                ->orWhere('name_en', 'LIKE', "%{$keyword}%"))
+            ->get();
+
+        return response()->json($products);
+    }
+
+    /**
+     * GET /api/products/suggestions/{keyword}
+     * Gợi ý tìm kiếm phía user - giữ nguyên.
+     */
+    public function suggestions($keyword): JsonResponse
+    {
+        $products = Product::with(['category'])
+            ->where('name', 'LIKE', "%{$keyword}%")
+            ->orWhere('name_en', 'LIKE', "%{$keyword}%")
+            ->orWhereHas('category', fn($q) => $q
+                ->where('name', 'LIKE', "%{$keyword}%")
+                ->orWhere('name_en', 'LIKE', "%{$keyword}%"))
+            ->limit(8)
+            ->get();
+
+        $suggestions = $products->map(fn($p) => [
+            'text'     => $p->name,
+            'type'     => 'product',
+            'category' => $p->category?->name,
+        ])->values();
+
+        return response()->json($suggestions);
+    }
+
+
+    /**
+     * GET /api/brands/{id}/products
+     * Lấy sản phẩm theo thương hiệu, hỗ trợ filter, sort và phân trang.
+     */
+    public function productsByBrand(Request $request, $id): JsonResponse
+    {
+        if (!Schema::hasTable('brands') || !DB::table('brands')->where('id', $id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Không tìm thấy thương hiệu.',
+                'data' => [],
+                'products' => [],
+                'total' => 0,
+            ], 404);
+        }
+
+        $query = Product::query()
+            ->with(['brand', 'category', 'images', 'reviews', 'promotions'])
+            ->where('brand_id', $id);
+
+        if (Schema::hasColumn('products', 'is_active')) {
+            $query->where('is_active', 1);
+        }
+
+        // Lọc danh mục: hỗ trợ cả category và category_id.
+        $categoryIds = $request->input('category', $request->input('category_id'));
+        if (!empty($categoryIds)) {
+            $categoryIds = is_array($categoryIds)
+                ? $categoryIds
+                : array_filter(explode(',', (string) $categoryIds));
+
+            if (!empty($categoryIds)) {
+                $query->whereIn('category_id', $categoryIds);
+            }
+        }
+
+        if ($request->filled('min_price')) {
+            $query->where('price', '>=', (float) $request->input('min_price'));
+        }
+
+        if ($request->filled('max_price')) {
+            $query->where('price', '<=', (float) $request->input('max_price'));
+        }
+
+        if ($request->filled('rating')) {
+            $rating = max(1, min(5, (float) $request->input('rating')));
+            $query->whereHas('reviews', fn ($reviewQuery) =>
+                $reviewQuery->where('rating', '>=', $rating)
+            );
+        }
+
+        switch ($request->input('sort', '')) {
+            case 'price_asc':
+            case 'price-low-high':
+                $query->orderBy('price', 'asc');
+                break;
+
+            case 'price_desc':
+            case 'price-high-low':
+                $query->orderBy('price', 'desc');
+                break;
+
+            case 'newest':
+                $query->orderByDesc('id');
+                break;
+
+            case 'popular':
+            case 'most_popular':
+                if (Schema::hasColumn('products', 'sold_count')) {
+                    $query->orderByDesc('sold_count');
+                } else {
+                    $query->orderByDesc('id');
+                }
+                break;
+
+            default:
+                $query->orderByDesc('id');
+                break;
+        }
+
+        $perPage = max(1, min((int) $request->input('per_page', 12), 100));
+        $result = $query->paginate($perPage);
+        $items = collect($result->items());
+        $this->applyLocale($items);
+
+        $brand = DB::table('brands')->where('id', $id)->first();
+
+        return response()->json([
+            'success' => true,
+            'brand' => [
+                'id' => $brand->id,
+                'name' => $brand->name,
+            ],
+            'data' => $items->values(),
+            'products' => $items->values(),
+            'total' => $result->total(),
+            'per_page' => $result->perPage(),
+            'current_page' => $result->currentPage(),
+            'last_page' => $result->lastPage(),
+        ]);
+    }
+
+    /* ==========================================================
+       ADMIN PRODUCTS - đặt tên phương thức theo sequence diagram
+       Boundary/View: Products
+       Controller: ProductController
+       Entity: Product
+       ========================================================== */
+
+    /**
+     * Sơ đồ Thêm sản phẩm:
+     * 2. loadProductPage()
+     * 3. Product::getCategories(), Product::getBrands()
+     * 4-5. Trả về danh mục, thương hiệu và dữ liệu trang.
+     */
+    public function loadProductPage(Request $request): JsonResponse
+    {
+        $products = Product::fetchAllProducts()
+            ->map(fn(Product $product) => $this->formatAdminProduct($product));
+
+        return response()->json([
+            'products'   => $products,
+            'data'       => $products,
+            'total'      => $products->count(),
+            'categories' => Product::getCategories(),
+            'brands'     => Product::getBrands(),
+            'stats'      => $this->adminStats(),
+        ]);
+    }
+
+    /** 3. getCategories() */
+    public function getCategories(): JsonResponse
+    {
+        return response()->json(['categories' => Product::getCategories()]);
+    }
+
+    /** 3. getBrands() */
+    public function getBrands(): JsonResponse
+    {
+        return response()->json(['brands' => Product::getBrands()]);
+    }
+
+    /**
+     * Sơ đồ Xem sản phẩm:
+     * 2. getProductList()
+     * 3. Product::fetchAllProducts()
+     * 4-5. Trả về danh sách sản phẩm.
+     */
+    public function getProductList(): JsonResponse
+    {
+        $products = Product::fetchAllProducts()
+            ->map(fn(Product $product) => $this->formatAdminProduct($product));
+
+        return response()->json([
+            'products' => $products,
+            'data'     => $products,
+            'total'    => $products->count(),
+            'stats'    => $this->adminStats(),
+        ]);
+    }
+
+    /**
+     * Sơ đồ Xem/Cập nhật sản phẩm:
+     * getProductDetail(productId)
+     * Entity tương ứng: Product::fetchProductById(productId) / Product::findById(productId)
+     */
+    public function getProductDetail($productId): JsonResponse
+    {
+        $product = Product::fetchProductById($productId);
+
+        if (!$product) {
+            return response()->json(['message' => 'Không tìm thấy sản phẩm.'], 404);
+        }
+
+        return response()->json([
+            'product' => $this->formatAdminProduct($product, true),
+        ]);
+    }
+
+    /**
+     * Sơ đồ Tìm kiếm sản phẩm:
+     * 4. searchProduct(keyword)
+     * 5. Kiểm tra từ khóa rỗng
+     * 8. Product::findProductByKeyword(keyword)
+     */
+    public function searchProduct(Request $request): JsonResponse
+    {
+        $keyword = trim((string) $request->input('keyword', ''));
+
+        if ($keyword === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng nhập từ khóa để tìm kiếm',
+            ], 422);
+        }
+
+        $products = Product::findProductByKeyword($keyword)
+            ->map(fn(Product $product) => $this->formatAdminProduct($product));
+
+        return response()->json([
+            'success'  => true,
+            'message'  => $products->isEmpty() ? 'Không tìm thấy sản phẩm phù hợp' : 'Tìm thấy sản phẩm phù hợp',
+            'products' => $products,
+            'data'     => $products,
+            'total'    => $products->count(),
+        ]);
+    }
+
+    /**
+     * Sơ đồ Thêm sản phẩm:
+     * 9. validateImages(images)
+     * 10-13. Kiểm tra số lượng, định dạng, dung lượng ảnh.
+     */
+    public function validateImages(Request $request): JsonResponse
+    {
+        $result = Product::validateImages($request->file('images', []));
+
+        if (!$result['valid']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Xác nhận hợp lệ',
+        ]);
+    }
+
+    /**
+     * Sơ đồ Thêm sản phẩm:
+     * 17. submitProduct(tenSP, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
+     * 18. Kiểm tra trường bắt buộc không rỗng
+     * 21. Product::saveProduct(...)
+     */
+    public function submitProduct(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'tenSP'      => ['required', 'string', 'max:255'],
+            'danhMuc'    => ['required', 'integer', 'exists:categories,id'],
+            'thuongHieu' => ['required', 'integer', 'exists:brands,id'],
+            'moTa'       => ['nullable', 'string'],
+            'giaBan'     => ['required', 'numeric', 'min:0'],
+            'soLuong'    => ['required', 'integer', 'min:0'],
+            'trangThai'  => ['required', 'in:active,out_of_stock'],
+            'bienThe'    => ['nullable', 'string'],
+            'images'     => ['nullable', 'array', 'max:9'],
+            'images.*'   => ['file', 'mimes:jpg,jpeg,png', 'max:5120'],
+        ], $this->productValidationMessages());
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $images = $request->file('images', []);
+        $imageCheck = Product::validateImages($images);
+        if (!$imageCheck['valid']) {
+            return response()->json([
+                'success' => false,
+                'message' => $imageCheck['message'],
+            ], 422);
+        }
+
+        $product = Product::saveProduct(
+            $request->input('tenSP'),
+            $request->input('danhMuc'),
+            $request->input('thuongHieu'),
+            $request->input('moTa'),
+            $request->input('giaBan'),
+            $request->input('soLuong'),
+            $request->input('trangThai'),
+            $images,
+            $request->input('bienThe')
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Thêm sản phẩm thành công',
+            'product' => $this->formatAdminProduct($product, true),
+        ], 201);
+    }
+
+    /**
+     * Sơ đồ Cập nhật sản phẩm:
+     * 9. submitUpdateProduct(productId, name, image, category, brand, description, price, quantity, status)
+     * 10. Kiểm tra trường bắt buộc không rỗng
+     * 13. Product::updateProduct(...)
+     */
+    public function submitUpdateProduct(Request $request, $productId): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'name'        => ['required', 'string', 'max:255'],
+            'image'       => ['nullable'],
+            'category'    => ['required', 'integer', 'exists:categories,id'],
+            'brand'       => ['required', 'integer', 'exists:brands,id'],
+            'description' => ['nullable', 'string'],
+            'price'       => ['required', 'numeric', 'min:0'],
+            'quantity'    => ['required', 'integer', 'min:0'],
+            'status'      => ['required', 'in:active,out_of_stock'],
+        ], $this->productValidationMessages());
+
+        if ($request->hasFile('image')) {
+            $fileValidator = Validator::make($request->all(), [
+                'image' => ['file', 'mimes:jpg,jpeg,png', 'max:5120'],
+            ], $this->productValidationMessages());
+
+            if ($fileValidator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $fileValidator->errors()->first(),
+                ], 422);
+            }
+        }
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $product = Product::updateProduct(
+            $productId,
+            $request->input('name'),
+            $request->file('image') ?: $request->input('image'),
+            $request->input('category'),
+            $request->input('brand'),
+            $request->input('description'),
+            $request->input('price'),
+            $request->input('quantity'),
+            $request->input('status')
+        );
+
+        if (!$product) {
+            return response()->json(['message' => 'Không tìm thấy sản phẩm.'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cập nhật sản phẩm thành công',
+            'product' => $this->formatAdminProduct($product, true),
+        ]);
+    }
+
+    /**
+     * Alias để không làm hỏng route code cũ đang gọi PATCH /admin/products/{id} -> updateProduct.
+     * Controller method theo sơ đồ vẫn là submitUpdateProduct().
+     */
+    public function updateProduct(Request $request, $productId): JsonResponse
+    {
+        return $this->submitUpdateProduct($request, $productId);
+    }
+
+    /**
+     * Sơ đồ Xóa sản phẩm:
+     * 2. requestDeleteProduct(productId)
+     * 3-4. Hiển thị hộp thoại xác nhận xóa.
+     */
+    public function requestDeleteProduct($productId): JsonResponse
+    {
+        $product = Product::findById($productId);
+
+        if (!$product) {
+            return response()->json(['message' => 'Không tìm thấy sản phẩm.'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hiển thị hộp thoại xác nhận xóa',
+            'product' => $this->formatAdminProduct($product, true),
+        ]);
+    }
+
+    /**
+     * Sơ đồ Xóa sản phẩm:
+     * 8. confirmDeleteProduct(productId)
+     * 9. Product::checkProductInOrders(productId)
+     * 11. Product::updateProductStatus(productId, "không hoạt động") nếu sản phẩm nằm trong đơn hàng
+     * 15. Product::deleteProduct(productId) nếu sản phẩm không có trong đơn hàng
+     */
+    public function confirmDeleteProduct($productId): JsonResponse
+    {
+        $product = Product::findById($productId);
+
+        if (!$product) {
+            return response()->json(['message' => 'Không tìm thấy sản phẩm.'], 404);
+        }
+
+        if (Product::checkProductInOrders($productId)) {
+            $updated = Product::updateProductStatus($productId, 'không hoạt động');
+
+            return response()->json([
+                'success'      => true,
+                'soft_deleted' => true,
+                'message'      => 'Không thể xóa, sản phẩm đã chuyển sang trạng thái Không hoạt động',
+                'product'      => $updated ? $this->formatAdminProduct($updated, true) : null,
+            ]);
+        }
+
+        Product::deleteProduct($productId);
+
+        return response()->json([
+            'success' => true,
+            'deleted' => true,
+            'message' => 'Xóa sản phẩm thành công',
+        ]);
+    }
+
+    /** Alias giữ route DELETE /admin/products/{id} cũ không bị lỗi. */
+    public function deleteProduct($productId): JsonResponse
+    {
+        return $this->confirmDeleteProduct($productId);
+    }
+
+    private function productValidationMessages(): array
+    {
+        return [
+            'tenSP.required'      => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'danhMuc.required'    => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'thuongHieu.required' => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'giaBan.required'     => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'soLuong.required'    => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'trangThai.required'  => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'name.required'       => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'category.required'   => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'brand.required'      => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'price.required'      => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'quantity.required'   => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'status.required'     => 'Vui lòng điền đầy đủ thông tin bắt buộc',
+            'images.max'          => 'Ảnh không hợp lệ: chỉ được tải tối đa 9 ảnh.',
+            'images.*.mimes'      => 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG hoặc PNG.',
+            'images.*.max'        => 'Ảnh không hợp lệ: mỗi ảnh phải nhỏ hơn hoặc bằng 5MB.',
+            'image.mimes'         => 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG hoặc PNG.',
+            'image.max'           => 'Ảnh không hợp lệ: mỗi ảnh phải nhỏ hơn hoặc bằng 5MB.',
+        ];
+    }
+
+    private function formatAdminProduct(Product $product, bool $detail = false): array
+    {
+        $mainImage = $product->images?->firstWhere('is_main', 1) ?: $product->images?->first();
+        $image = $mainImage?->image_url ?? $mainImage?->image ?? $product->image ?? null;
+
+        $stock = 0;
+        if (Schema::hasColumn('products', 'stock_count')) {
+            $stock = (int) ($product->stock_count ?? 0);
+        } elseif (Schema::hasColumn('products', 'quantity')) {
+            $stock = (int) ($product->quantity ?? 0);
+        } elseif (Schema::hasColumn('products', 'stock')) {
+            $stock = (int) ($product->stock ?? 0);
+        }
+
+        $status = 'active';
+        if (Schema::hasColumn('products', 'is_active')) {
+            $status = (int) ($product->is_active ?? 1) === 1 ? 'active' : 'out_of_stock';
+        } elseif (Schema::hasColumn('products', 'status')) {
+            $rawStatus = (string) ($product->status ?? 'active');
+            $status = in_array($rawStatus, ['active', 'đang bán', 'dang ban'], true) ? 'active' : 'out_of_stock';
+        }
+
+        $data = [
+            'raw_id'      => $product->id,
+            'id'          => '#EB-' . str_pad((string) $product->id, 5, '0', STR_PAD_LEFT),
+            'name'        => $product->name,
+            'sku'         => 'EB-' . str_pad((string) $product->id, 5, '0', STR_PAD_LEFT),
+            'category'    => $product->category?->name ?: '—',
+            'category_id' => $product->category_id,
+            'brand'       => $product->brand?->name ?: '—',
+            'brand_id'    => $product->brand_id,
+            'price'       => $this->money($product->price),
+            'price_value' => (float) ($product->price ?? 0),
+            'stock'       => $stock,
+            'quantity'    => $stock,
+            'status'      => $status,
+            'image'       => $image,
+        ];
+
+        if ($detail) {
+            $data['description'] = $product->description ?? '';
+            $data['images'] = $product->images?->map(fn($img) => [
+                'id'       => $img->id,
+                'image'    => $img->image_url ?? $img->image ?? null,
+                'is_main'  => (bool) ($img->is_main ?? false),
+            ])->values() ?? [];
+        }
+
+        return $data;
+    }
+
+    private function adminStats(): array
+    {
+        $revenue = Schema::hasTable('payments') ? DB::table('payments')->where('status', 'paid')->sum('amount') : 0;
+        $orders = Schema::hasTable('orders') ? DB::table('orders')->count() : 0;
+        $products = Schema::hasTable('products') ? DB::table('products')->count() : 0;
+        $customers = Schema::hasTable('users')
+            ? DB::table('users')->where(function ($query) {
+                $query->where('role_id', '<>', 1)->orWhereNull('role_id');
+            })->count()
+            : 0;
+
+        return [
+            ['id' => 'revenue', 'label' => 'Tổng doanh thu', 'value' => $this->money($revenue), 'badge' => 'Tổng cộng', 'badgeType' => 'neutral', 'icon' => 'wallet'],
+            ['id' => 'orders', 'label' => 'Tổng đơn hàng', 'value' => $this->number($orders), 'badge' => 'Tổng cộng', 'badgeType' => 'neutral', 'icon' => 'bag'],
+            ['id' => 'products', 'label' => 'Tổng sản phẩm', 'value' => $this->number($products), 'badge' => 'Tổng cộng', 'badgeType' => 'neutral', 'icon' => 'clipboard'],
+            ['id' => 'customers', 'label' => 'Khách hàng', 'value' => $this->number($customers), 'badge' => 'Tổng cộng', 'badgeType' => 'neutral', 'icon' => 'users'],
+        ];
+    }
+
+    private function money($value): string
+    {
+        return number_format((float) $value, 0, ',', '.') . 'đ';
+    }
+
+    private function number($value): string
+    {
+        return number_format((float) $value, 0, ',', '.');
+    }
+
+    private function applyLocale($collection): void
+    {
+        if (App::getLocale() !== 'en') return;
+        $collection->transform(function ($p) {
+            if (!empty($p->name_en))        $p->name        = $p->name_en;
+            if (!empty($p->description_en)) $p->description = $p->description_en;
+            return $p;
+        });
+    }
+}

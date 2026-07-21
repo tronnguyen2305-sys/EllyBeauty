@@ -1,0 +1,322 @@
+[
+  {
+    "image": "D:\\anh-thu\\face3.jpg",
+    "condition_code": "ACNE",
+    "acne_detected": true,
+    "total_detections": 21,
+    "active_acne_count": 21,
+    "dark_spot_count": 0,
+    "severity_level": 1,
+    "severity_code": "MILD",
+    "severity_name_vi": "Nhẹ / mức 1",
+    "severity_name_en": "Mild / level 1",
+    "dominant_acne_type": "papules",
+    "dominant_acne_type_name_vi": "Sẩn đỏ",
+    "dominant_acne_type_name_en": "Papules",
+    "type_counts": {
+      "papules": {
+        "name_vi": "Sẩn đỏ",
+        "name_en": "Papules",
+        "count": 19
+      },
+      "pustules": {
+        "name_vi": "Mụn mủ",
+        "name_en": "Pustules",
+        "count": 2
+      }
+    },
+    "detections": [
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.5805,
+        "box": {
+          "x1": 247.85,
+          "y1": 938.48,
+          "x2": 306.59,
+          "y2": 991.76
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.5759,
+        "box": {
+          "x1": 351.03,
+          "y1": 772.18,
+          "x2": 409.74,
+          "y2": 828.08
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.5659,
+        "box": {
+          "x1": 282.22,
+          "y1": 677.4,
+          "x2": 348.95,
+          "y2": 740.15
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.5196,
+        "box": {
+          "x1": 439.12,
+          "y1": 397.58,
+          "x2": 474.58,
+          "y2": 431.35
+        }
+      },
+      {
+        "class_id": 4,
+        "type_code": "pustules",
+        "type_name_vi": "Mụn mủ",
+        "type_name_en": "Pustules",
+        "confidence": 0.509,
+        "box": {
+          "x1": 480.8,
+          "y1": 605.8,
+          "x2": 520.7,
+          "y2": 642.55
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.4605,
+        "box": {
+          "x1": 325.37,
+          "y1": 937.58,
+          "x2": 372.14,
+          "y2": 979.46
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.4558,
+        "box": {
+          "x1": 485.16,
+          "y1": 409.44,
+          "x2": 521.8,
+          "y2": 444.92
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.4052,
+        "box": {
+          "x1": 427.07,
+          "y1": 625.03,
+          "x2": 475.01,
+          "y2": 672.06
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3972,
+        "box": {
+          "x1": 430.28,
+          "y1": 251.34,
+          "x2": 477.4,
+          "y2": 300.79
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3867,
+        "box": {
+          "x1": 559.79,
+          "y1": 460.63,
+          "x2": 591.26,
+          "y2": 491.82
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3746,
+        "box": {
+          "x1": 470.9,
+          "y1": 666.61,
+          "x2": 519.36,
+          "y2": 713.06
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.367,
+        "box": {
+          "x1": 544.47,
+          "y1": 403.39,
+          "x2": 567.36,
+          "y2": 425.26
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3639,
+        "box": {
+          "x1": 491.17,
+          "y1": 296.37,
+          "x2": 523.17,
+          "y2": 326.76
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3583,
+        "box": {
+          "x1": 99.24,
+          "y1": 197.08,
+          "x2": 141.59,
+          "y2": 236.16
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3312,
+        "box": {
+          "x1": 339.64,
+          "y1": 227.63,
+          "x2": 384.16,
+          "y2": 270.19
+        }
+      },
+      {
+        "class_id": 4,
+        "type_code": "pustules",
+        "type_name_vi": "Mụn mủ",
+        "type_name_en": "Pustules",
+        "confidence": 0.3268,
+        "box": {
+          "x1": 99.01,
+          "y1": 197.17,
+          "x2": 141.78,
+          "y2": 235.61
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3169,
+        "box": {
+          "x1": 384.7,
+          "y1": 582.78,
+          "x2": 424.51,
+          "y2": 617.84
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3039,
+        "box": {
+          "x1": 369.17,
+          "y1": 922.36,
+          "x2": 405.92,
+          "y2": 956.46
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.3035,
+        "box": {
+          "x1": 326.88,
+          "y1": 640.13,
+          "x2": 365.42,
+          "y2": 674.77
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.295,
+        "box": {
+          "x1": 237.76,
+          "y1": 167.58,
+          "x2": 285.89,
+          "y2": 210.99
+        }
+      },
+      {
+        "class_id": 3,
+        "type_code": "papules",
+        "type_name_vi": "Sẩn đỏ",
+        "type_name_en": "Papules",
+        "confidence": 0.2644,
+        "box": {
+          "x1": 480.51,
+          "y1": 330.93,
+          "x2": 514.39,
+          "y2": 363.89
+        }
+      }
+    ],
+    "warning_codes": [
+      "MULTIPLE_INFLAMMATORY_LESIONS"
+    ],
+    "warning_messages_vi": [
+      "Phát hiện nhiều tổn thương mụn viêm trên da."
+    ],
+    "warning_messages_en": [
+      "Multiple inflammatory acne lesions were detected."
+    ],
+    "disclaimer_vi": "Kết quả chỉ hỗ trợ phân tích và gợi ý mỹ phẩm. Mức độ được ước lượng từ số lượng tổn thương dựa trên ngưỡng xây dựng từ Acne04-v2, không thay thế chẩn đoán hoặc điều trị của bác sĩ da liễu.",
+    "disclaimer_en": "This result is intended only to support cosmetic analysis and product recommendations. Severity is estimated from lesion counts using thresholds derived from Acne04-v2 and does not replace diagnosis or treatment by a dermatologist.",
+    "model_info": {
+      "weights": "C:\\Users\\ASUS\\Downloads\\elly_acne_ai_yolo\\runs\\acne_types\\acnedet_v1\\weights\\best.pt",
+      "image_size": 960,
+      "confidence_threshold": 0.25,
+      "iou_threshold": 0.5,
+      "device": "0"
+    }
+  }
+]

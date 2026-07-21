@@ -1,0 +1,415 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use App\Models\ProductReview;
+use App\Models\ProductImage;
+use App\Models\ProductColor;
+use App\Models\ProductPromotion;
+use App\Models\Brand;
+use App\Models\Category;
+
+class Product extends Model
+{
+    protected $table = 'products';
+
+    protected $fillable = [
+        'category_id',
+        'brand_id',
+        'name',
+        'name_en',
+        'description',
+        'description_en',
+        'price',
+        'stock',
+        'stock_count',
+        'quantity',
+        'sold_count',
+        'is_active',
+        'status',
+        'image',
+    ];
+
+    protected $casts = [
+        'price' => 'float',
+        'is_active' => 'boolean',
+    ];
+
+    public function brand()
+    {
+        return $this->belongsTo(Brand::class, 'brand_id');
+    }
+
+    public function category()
+    {
+        return $this->belongsTo(Category::class, 'category_id');
+    }
+
+    public function images()
+    {
+        return $this->hasMany(ProductImage::class, 'product_id');
+    }
+
+    public function reviews()
+    {
+        return $this->hasMany(ProductReview::class, 'product_id');
+    }
+
+    public function promotions()
+    {
+        return $this->belongsToMany(
+            ProductPromotion::class,
+            'promotion_products',
+            'product_id',
+            'promotion_id'
+        );
+    }
+
+    public function colors(): HasMany
+    {
+        return $this->hasMany(ProductColor::class);
+    }
+
+    /** Entity method theo sơ đồ Thêm sản phẩm: getCategories() */
+    public static function getCategories()
+    {
+        if (!Schema::hasTable('categories')) {
+            return collect();
+        }
+
+        $selects = ['id', 'name'];
+        if (Schema::hasColumn('categories', 'name_en')) $selects[] = 'name_en';
+        if (Schema::hasColumn('categories', 'parent_id')) $selects[] = 'parent_id';
+        if (Schema::hasColumn('categories', 'image')) $selects[] = 'image';
+
+        return DB::table('categories')
+            ->select($selects)
+            ->orderBy('name')
+            ->get();
+    }
+
+    /** Entity method theo sơ đồ Thêm sản phẩm: getBrands() */
+    public static function getBrands()
+    {
+        if (!Schema::hasTable('brands')) {
+            return collect();
+        }
+
+        $selects = ['id', 'name'];
+        if (Schema::hasColumn('brands', 'image')) $selects[] = 'image';
+
+        return DB::table('brands')
+            ->select($selects)
+            ->orderBy('name')
+            ->get();
+    }
+
+    /** Entity method theo sơ đồ Xem sản phẩm: fetchAllProducts() */
+    public static function fetchAllProducts()
+    {
+        return static::with(['brand', 'category', 'images'])
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /** Entity method theo sơ đồ Cập nhật sản phẩm: findById(productId) */
+    public static function findById($productId): ?self
+    {
+        return static::with(['brand', 'category', 'images'])->find($productId);
+    }
+
+    /** Entity method theo sơ đồ Xem sản phẩm: fetchProductById(productId) */
+    public static function fetchProductById($productId): ?self
+    {
+        return static::findById($productId);
+    }
+
+    /** Entity method theo sơ đồ Tìm kiếm sản phẩm: findProductByKeyword(keyword) */
+    public static function findProductByKeyword($keyword)
+    {
+        $keyword = trim((string) $keyword);
+        if ($keyword === '') {
+            return collect();
+        }
+
+        return static::with(['brand', 'category', 'images'])
+            ->where(function ($query) use ($keyword) {
+                $query->where('name', 'LIKE', "%{$keyword}%");
+
+                if (Schema::hasColumn('products', 'name_en')) {
+                    $query->orWhere('name_en', 'LIKE', "%{$keyword}%");
+                }
+
+                $query->orWhereHas('brand', fn($q) => $q->where('name', 'LIKE', "%{$keyword}%"));
+                $query->orWhereHas('category', fn($q) => $q->where('name', 'LIKE', "%{$keyword}%"));
+            })
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /** Entity method theo sơ đồ Thêm sản phẩm: validateImages(images) */
+    public static function validateImages(array $images): array
+    {
+        if (count($images) > 9) {
+            return [
+                'valid' => false,
+                'message' => 'Ảnh không hợp lệ: chỉ được tải tối đa 9 ảnh.',
+            ];
+        }
+
+        foreach ($images as $image) {
+            if (!$image instanceof UploadedFile) {
+                continue;
+            }
+
+            $mime = $image->getMimeType();
+            if (!in_array($mime, ['image/jpeg', 'image/png'], true)) {
+                return [
+                    'valid' => false,
+                    'message' => 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG hoặc PNG.',
+                ];
+            }
+
+            if ($image->getSize() > 5 * 1024 * 1024) {
+                return [
+                    'valid' => false,
+                    'message' => 'Ảnh không hợp lệ: mỗi ảnh phải nhỏ hơn hoặc bằng 5MB.',
+                ];
+            }
+        }
+
+        return [
+            'valid' => true,
+            'message' => 'Xác nhận hợp lệ',
+        ];
+    }
+
+    /**
+     * Entity method theo sơ đồ Thêm sản phẩm:
+     * saveProduct(tenSP, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
+     */
+    public static function saveProduct($tenSP, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, array $images = [], $bienThe = null): self
+    {
+        return DB::transaction(function () use ($tenSP, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, $images, $bienThe) {
+            $productData = [
+                'name' => $tenSP,
+                'category_id' => $danhMuc,
+                'brand_id' => $thuongHieu,
+                'description' => $moTa,
+                'price' => $giaBan,
+            ];
+
+            static::putQuantityIntoData($productData, $soLuong);
+            static::putStatusIntoData($productData, $trangThai);
+
+            if (Schema::hasColumn('products', 'created_at')) $productData['created_at'] = now();
+            if (Schema::hasColumn('products', 'updated_at')) $productData['updated_at'] = now();
+
+            $productId = DB::table('products')->insertGetId($productData);
+
+            static::storeImagesForProduct($productId, $images);
+            static::saveBienTheIfSupported($productId, $bienThe);
+
+            return static::with(['brand', 'category', 'images'])->findOrFail($productId);
+        });
+    }
+
+    /**
+     * Entity method theo sơ đồ Cập nhật sản phẩm:
+     * updateProduct(productId, name, image, category, brand, description, price, quantity, status)
+     */
+    public static function updateProduct($productId, $name, $image, $category, $brand, $description, $price, $quantity, $status): ?self
+    {
+        return DB::transaction(function () use ($productId, $name, $image, $category, $brand, $description, $price, $quantity, $status) {
+            $product = static::find($productId);
+            if (!$product) {
+                return null;
+            }
+
+            $productData = [
+                'name' => $name,
+                'category_id' => $category,
+                'brand_id' => $brand,
+                'description' => $description,
+                'price' => $price,
+            ];
+
+            static::putQuantityIntoData($productData, $quantity);
+            static::putStatusIntoData($productData, $status);
+
+            if (Schema::hasColumn('products', 'updated_at')) $productData['updated_at'] = now();
+
+            DB::table('products')->where('id', $productId)->update($productData);
+
+            if ($image instanceof UploadedFile) {
+                static::replaceMainImage($productId, $image);
+            } elseif (is_string($image) && trim($image) !== '' && Schema::hasColumn('products', 'image')) {
+                DB::table('products')->where('id', $productId)->update(['image' => trim($image)]);
+            }
+
+            return static::with(['brand', 'category', 'images'])->findOrFail($productId);
+        });
+    }
+
+    /** Entity method theo sơ đồ Xóa sản phẩm: checkProductInOrders(productId) */
+    public static function checkProductInOrders($productId): bool
+    {
+        return Schema::hasTable('order_items')
+            && DB::table('order_items')->where('product_id', $productId)->exists();
+    }
+
+    /** Entity method theo sơ đồ Xóa sản phẩm: updateProductStatus(productId, "không hoạt động") */
+    public static function updateProductStatus($productId, $status): ?self
+    {
+        $product = static::find($productId);
+        if (!$product) {
+            return null;
+        }
+
+        $data = [];
+        $normalized = mb_strtolower((string) $status);
+        $inactive = in_array($normalized, ['không hoạt động', 'khong hoat dong', 'inactive', 'out_of_stock'], true);
+
+        if (Schema::hasColumn('products', 'is_active')) {
+            $data['is_active'] = $inactive ? 0 : 1;
+        }
+        if (Schema::hasColumn('products', 'status')) {
+            $data['status'] = $inactive ? 'inactive' : 'active';
+        }
+        if (Schema::hasColumn('products', 'updated_at')) {
+            $data['updated_at'] = now();
+        }
+
+        if (!empty($data)) {
+            DB::table('products')->where('id', $productId)->update($data);
+        }
+
+        return static::with(['brand', 'category', 'images'])->find($productId);
+    }
+
+    /** Entity method theo sơ đồ Xóa sản phẩm: deleteProduct(productId) */
+    public static function deleteProduct($productId): bool
+    {
+        return DB::transaction(function () use ($productId) {
+            if (!static::where('id', $productId)->exists()) {
+                return false;
+            }
+
+            if (Schema::hasTable('product_images')) {
+                DB::table('product_images')->where('product_id', $productId)->delete();
+            }
+
+            DB::table('products')->where('id', $productId)->delete();
+
+            return true;
+        });
+    }
+
+    private static function putQuantityIntoData(array &$productData, $quantity): void
+    {
+        if (Schema::hasColumn('products', 'stock_count')) {
+            $productData['stock_count'] = $quantity;
+        } elseif (Schema::hasColumn('products', 'quantity')) {
+            $productData['quantity'] = $quantity;
+        } elseif (Schema::hasColumn('products', 'stock')) {
+            $productData['stock'] = $quantity;
+        }
+    }
+
+    private static function putStatusIntoData(array &$productData, $status): void
+    {
+        if (Schema::hasColumn('products', 'is_active')) {
+            $productData['is_active'] = $status === 'active' ? 1 : 0;
+        }
+        if (Schema::hasColumn('products', 'status')) {
+            $productData['status'] = $status === 'active' ? 'active' : 'inactive';
+        }
+    }
+
+    private static function storeImagesForProduct(int $productId, array $images): void
+    {
+        if (!Schema::hasTable('product_images')) return;
+
+        foreach ($images as $index => $image) {
+            if (!$image instanceof UploadedFile) continue;
+
+            $url = static::storeImageFile($image);
+            static::insertProductImage($productId, $url, $index === 0);
+
+            if ($index === 0 && Schema::hasColumn('products', 'image')) {
+                DB::table('products')->where('id', $productId)->update(['image' => $url]);
+            }
+        }
+    }
+
+    private static function replaceMainImage(int $productId, UploadedFile $image): void
+    {
+        $url = static::storeImageFile($image);
+
+        if (Schema::hasTable('product_images')) {
+            if (Schema::hasColumn('product_images', 'is_main')) {
+                DB::table('product_images')->where('product_id', $productId)->update(['is_main' => 0]);
+            }
+            static::insertProductImage($productId, $url, true);
+        }
+
+        if (Schema::hasColumn('products', 'image')) {
+            DB::table('products')->where('id', $productId)->update(['image' => $url]);
+        }
+    }
+
+    private static function storeImageFile(UploadedFile $image): string
+    {
+        $fileName = Str::uuid() . '.' . $image->getClientOriginalExtension();
+        $path = $image->storeAs('products', $fileName, 'public');
+        return 'storage/' . $path;
+    }
+
+    private static function insertProductImage(int $productId, string $url, bool $isMain): void
+    {
+        $imageData = ['product_id' => $productId];
+
+        if (Schema::hasColumn('product_images', 'image_url')) {
+            $imageData['image_url'] = $url;
+        } elseif (Schema::hasColumn('product_images', 'image')) {
+            $imageData['image'] = $url;
+        }
+
+        if (Schema::hasColumn('product_images', 'is_main')) $imageData['is_main'] = $isMain ? 1 : 0;
+        if (Schema::hasColumn('product_images', 'created_at')) $imageData['created_at'] = now();
+        if (Schema::hasColumn('product_images', 'updated_at')) $imageData['updated_at'] = now();
+
+        DB::table('product_images')->insert($imageData);
+    }
+
+    private static function saveBienTheIfSupported(int $productId, $bienThe): void
+    {
+        if (!$bienThe) return;
+
+        if (Schema::hasColumn('products', 'variant_note')) {
+            DB::table('products')->where('id', $productId)->update(['variant_note' => $bienThe]);
+            return;
+        }
+
+        if (Schema::hasTable('product_colors')) {
+            $data = ['product_id' => $productId];
+            if (Schema::hasColumn('product_colors', 'name')) {
+                $data['name'] = $bienThe;
+            } elseif (Schema::hasColumn('product_colors', 'color_name')) {
+                $data['color_name'] = $bienThe;
+            } else {
+                return;
+            }
+            if (Schema::hasColumn('product_colors', 'created_at')) $data['created_at'] = now();
+            if (Schema::hasColumn('product_colors', 'updated_at')) $data['updated_at'] = now();
+
+            DB::table('product_colors')->insert($data);
+        }
+    }
+}

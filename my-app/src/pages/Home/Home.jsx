@@ -1,0 +1,599 @@
+import './Home.css';
+import Header from '../../components/Header/Header';
+import Footer from '../../components/Footer/Footer';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
+import { Link, useNavigate } from "react-router-dom";
+
+function Home() {
+    const [products, setProducts] = useState([]);
+    const [brands, setBrands] = useState([]);
+    const [menu, setMenu] = useState([]);
+    const [vouchers, setVouchers] = useState([]);
+    const [recommendedProducts, setRecommendedProducts] = useState([]);
+    const [recommendPage, setRecommendPage] = useState(1);
+    const [currentTime, setCurrentTime] = useState(new Date().getTime());
+
+    const flashSliderRef = useRef(null);
+    const brandSliderRef = useRef(null);
+
+    const { t, language } = useTranslation();
+    const { getField } = useLocalizedField();
+    const navigate = useNavigate();
+    const h = t.home;
+    const v = t.voucher;
+
+    const heroImage = 'images/banner.png';
+
+    useEffect(() => {
+        fetch('http://localhost:8000/api/products', {
+            headers: { 'Accept-Language': language },
+        })
+            .then(res => res.json())
+            .then(data => setProducts(data))
+            .catch(err => console.log(err));
+    }, [language]);
+
+    useEffect(() => {
+        fetch('http://127.0.0.1:8000/api/menu', {
+            headers: { 'Accept-Language': language },
+        })
+            .then(res => res.json())
+            .then(data => setMenu(data))
+            .catch(() => { });
+    }, [language]);
+
+    useEffect(() => {
+        fetch('http://localhost:8000/api/vouchers')
+            .then(res => res.json())
+            .then(data => setVouchers(data))
+            .catch(err => console.log(err));
+    }, []);
+
+    useEffect(() => {
+        fetch('http://localhost:8000/api/brands')
+            .then(res => res.json())
+            .then(data => setBrands(data))
+            .catch(err => console.log(err));
+    }, []);
+    useEffect(() => {
+        const token =
+            localStorage.getItem('token') ||
+            localStorage.getItem('api_token') ||
+            localStorage.getItem('auth_token');
+
+        fetch('http://localhost:8000/api/recommendations?limit=90', {
+            headers: {
+                'Accept': 'application/json',
+                'Accept-Language': language,
+                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            },
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (Array.isArray(data)) {
+                    setRecommendedProducts(data);
+                    setRecommendPage(1);
+                } else {
+                    setRecommendedProducts([]);
+                    setRecommendPage(1);
+                }
+            })
+            .catch(err => {
+                console.log('Lỗi lấy gợi ý sản phẩm:', err);
+                setRecommendedProducts([]);
+            });
+    }, [language]);
+    useEffect(() => {
+        const timer = setInterval(() => setCurrentTime(new Date().getTime()), 1000);
+        return () => clearInterval(timer);
+    }, []);
+
+    const calculateTimeLeft = (endDate) => {
+        const difference = new Date(endDate).getTime() - currentTime;
+        if (difference <= 0) return { days: '00', hours: '00', minutes: '00', seconds: '00' };
+        return {
+            days: String(Math.floor(difference / (1000 * 60 * 60 * 24))).padStart(2, '0'),
+            hours: String(Math.floor((difference / (1000 * 60 * 60)) % 24)).padStart(2, '0'),
+            minutes: String(Math.floor((difference / 1000 / 60) % 60)).padStart(2, '0'),
+            seconds: String(Math.floor((difference / 1000) % 60)).padStart(2, '0'),
+        };
+    };
+
+    // Văn bản hiển thị trên thẻ voucher, ghép từ dữ liệu API giống mẫu thiết kế
+    const getVoucherText = (voucher) => {
+        if (voucher.discount_type === 'percent') {
+            return `Giảm ${parseInt(voucher.discount_value)}% cho đơn hàng đầu tiên`;
+        }
+        const minOrder = parseInt(voucher.min_order_value || 0).toLocaleString('vi-VN');
+        return `Giảm ${parseInt(voucher.discount_value).toLocaleString('vi-VN')}đ cho hóa đơn từ ${minOrder}đ`;
+    };
+
+    // Badge giảm giá % hiển thị ở góc ảnh sản phẩm
+    const getDiscountBadge = (product) => {
+        const promotion = product?.promotions?.[0];
+        if (!promotion) return null;
+        const price = parseFloat(product?.price || 0);
+        const discount = parseFloat(promotion?.discount_value || 0);
+        if (!price) return null;
+        const percent = Math.round((discount / price) * 100);
+        return percent > 0 ? `-${percent}%` : null;
+    };
+
+    // Cuộn đúng 1 khung sản phẩm (chiều rộng thẻ + khoảng cách) mỗi lần bấm nút
+    const scrollFlashSale = (direction) => {
+        const container = flashSliderRef.current;
+        if (!container) return;
+        const firstCard = container.querySelector('.product-card');
+        const gap = 20;
+        const cardWidth = firstCard ? firstCard.getBoundingClientRect().width : 240;
+        container.scrollBy({ left: direction * (cardWidth + gap), behavior: 'smooth' });
+    };
+    const scrollBrands = (direction) => {
+        const container = brandSliderRef.current;
+        if (!container) return;
+
+        const firstCard = container.querySelector('.brand-link');
+        const gap = 28;
+        const cardWidth = firstCard ? firstCard.getBoundingClientRect().width : 132;
+
+        container.scrollBy({
+            left: direction * ((cardWidth + gap) * 3),
+            behavior: 'smooth',
+        });
+    };
+    // Thanh "đã bán" hiển thị dưới giá. Ưu tiên dữ liệu thật từ API (sold_count/stock_count
+    // hoặc sold_percent), nếu chưa có thì dùng giá trị mặc định để không vỡ giao diện.
+    const getSoldInfo = (product) => {
+        let percent = 45;
+        if (typeof product.sold_percent === 'number') {
+            percent = product.sold_percent;
+        } else if (product.sold_count != null && product.stock_count != null) {
+            const total = Number(product.sold_count) + Number(product.stock_count);
+            if (total > 0) percent = Math.round((Number(product.sold_count) / total) * 100);
+        }
+        percent = Math.min(100, Math.max(0, percent));
+
+        let label = `Đã bán ${percent}%`;
+        if (product.sold_count != null) {
+            label = `Đã bán ${product.sold_count}`;
+        } else if (percent >= 90) {
+            label = 'Sắp cháy hàng';
+        } else if (percent <= 10) {
+            label = 'Vừa mở bán';
+        }
+
+        return { percent, label };
+    };
+    const fallbackProductImage = 'https://i.pinimg.com/736x/9d/25/23/9d2523bfcc3ac4b9274111b99e0e68ee.jpg';
+
+    const getProductImage = (product) => {
+        return product?.images?.length > 0
+            ? product.images[0].image_url
+            : fallbackProductImage;
+    };
+
+    const formatPrice = (price) => {
+        return Number(price || 0).toLocaleString('vi-VN') + 'đ';
+    };
+
+    const getFinalPrice = (product) => {
+        const promotion = product?.promotions?.[0];
+        const price = parseFloat(product?.price || 0);
+        const discount = parseFloat(promotion?.discount_value || 0);
+
+        if (!promotion) return price;
+
+        return Math.max(0, price - discount);
+    };
+    const categoryIcons = ['🧴', '💄', '🧽', '💧', '🧪', '☀️'];
+    const RECOMMEND_PAGE_SIZE = 15;
+
+    const totalRecommendPages = Math.ceil(
+        recommendedProducts.length / RECOMMEND_PAGE_SIZE
+    );
+
+    const safeRecommendPage = Math.min(
+        recommendPage,
+        totalRecommendPages || 1
+    );
+
+    const paginatedRecommendedProducts = recommendedProducts.slice(
+        (safeRecommendPage - 1) * RECOMMEND_PAGE_SIZE,
+        safeRecommendPage * RECOMMEND_PAGE_SIZE
+    );
+
+    const goToRecommendPage = (page) => {
+        if (page < 1 || page > totalRecommendPages) return;
+        setRecommendPage(page);
+    };
+    return (
+        <>
+            <Header />
+            <main className="home-page">
+
+                {/* ===== HERO BANNER ===== */}
+                <section className="hero-banner">
+                    <div className="hero-content">
+                        <span className="hero-badge">Tháng 05 siêu deal</span>
+                        <h1 className="hero-title">Cưng chiều da yêu</h1>
+                        <p className="hero-sale">SALE UP TO 28%</p>
+                        <p className="hero-desc">
+                            Khám phá bộ sưu tập chăm sóc da chuyên sâu từ Elly Beauty.
+                            Da sáng khoẻ, rạng ngời với các sản phẩm được bác sĩ da liễu tin dùng.
+                        </p>
+                        <div className="hero-actions">
+                            <Link to="/skin-test" className="hero-btn primary">{h.skin_test}</Link>
+                            <Link to="/lipstick-test" className="hero-btn outline">{h.lipstick_test}</Link>
+                        </div>
+                    </div>
+
+                    <div className="hero-image">
+                        <img src={heroImage} alt="Elly Beauty banner" />
+                    </div>
+                </section>
+
+                {/* ===== VOUCHER 2 Ô LỚN ===== */}
+                <section className="voucher-section">
+                    <div className="voucher-grid">
+                        {Array.isArray(vouchers) && vouchers.slice(0, 2).map(voucher => (
+                            <div className="voucher-banner" key={voucher.id}>
+                                <div className="voucher-banner-info">
+                                    <h2>MÃ: {voucher.code}</h2>
+                                    <p>{getVoucherText(voucher)}</p>
+                                </div>
+                                <button className="voucher-save-btn">{v.save}</button>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+
+                {/* ===== FLASH SALE ===== */}
+                <section className="flash-sale-section">
+                    <div className="flash-sale-head">
+                        <h2 className="flash-sale-title">{h.flash_sale}</h2>
+                        <Link to="/products/flashsale" className="see-all-link">
+                            {h.see_all}
+                        </Link>
+                    </div>
+
+                    {products[0]?.promotions?.[0] && (() => {
+                        const timer = calculateTimeLeft(products[0].promotions[0].end_date);
+                        return (
+                            <div className="countdown">
+                                <div className="time-box"><span>{timer.days}</span><small>{h.days}</small></div>
+                                <div className="time-box"><span>{timer.hours}</span><small>{h.hours}</small></div>
+                                <div className="time-box"><span>{timer.minutes}</span><small>{h.minutes}</small></div>
+                                <div className="time-box"><span>{timer.seconds}</span><small>{h.seconds}</small></div>
+                            </div>
+                        );
+                    })()}
+
+                    <div className="flash-sale-slider-wrap">
+                        <button
+                            type="button"
+                            className="nav-btn left"
+                            onClick={() => scrollFlashSale(-1)}
+                            aria-label="Xem sản phẩm trước"
+                        >
+                            ❮
+                        </button>
+
+                        <div className="flash-sale-grid" ref={flashSliderRef}>
+                            {Array.isArray(products) && products.map(product => {
+                                const promotion = product?.promotions?.[0];
+                                const finalPrice = parseFloat(product?.price || 0) - parseFloat(promotion?.discount_value || 0);
+                                const badge = getDiscountBadge(product);
+                                const sold = getSoldInfo(product);
+
+                                return (
+                                    <Link
+                                        to={`/products/${product.id}`}
+                                        className="product-card"
+                                        key={product.id}
+                                        style={{ textDecoration: 'none' }}
+                                    >
+                                        <div className="card">
+                                            <div className="image-box">
+                                                {badge && <span className="discount-badge">{badge}</span>}
+                                                <img
+                                                    src={product.images?.length > 0
+                                                        ? product.images[0].image_url
+                                                        : 'https://i.pinimg.com/736x/9d/25/23/9d2523bfcc3ac4b9274111b99e0e68ee.jpg'}
+                                                    alt={getField(product, 'name')}
+                                                />
+                                            </div>
+                                            <div className="content">
+                                                {product.brand?.name && (
+                                                    <span className="product-brand">{product.brand.name}</span>
+                                                )}
+                                                <h2>{getField(product, 'name')}</h2>
+                                                <div className="price-row">
+                                                    <span className="price-now">{finalPrice.toLocaleString('vi-VN')}đ</span>
+                                                    {promotion && (
+                                                        <span className="price-old">
+                                                            {parseFloat(product.price).toLocaleString('vi-VN')}đ
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="sold-bar">
+                                                    <div className="sold-bar-track">
+                                                        <div className="sold-bar-fill" style={{ width: `${sold.percent}%` }} />
+                                                    </div>
+                                                    <span className="sold-bar-label">{sold.label}</span>
+                                                </div>
+                                                <button
+                                                    className="buy-btn"
+                                                    onClick={(e) => { e.preventDefault(); navigate(`/products/${product.id}`); }}
+                                                >
+                                                    {h.buy_now}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </Link>
+                                );
+                            })}
+                        </div>
+
+                        <button
+                            type="button"
+                            className="nav-btn right"
+                            onClick={() => scrollFlashSale(1)}
+                            aria-label="Xem sản phẩm tiếp theo"
+                        >
+                            ❯
+                        </button>
+                    </div>
+                </section>
+
+                {/* ===== DANH MỤC HOT ===== */}
+                <section className="section-block">
+                    <div className="section-header">
+                        <h2>{h.hot_categories}</h2>
+                    </div>
+
+                    <div className="category-circle-grid">
+                        {Array.isArray(menu) &&
+                            menu.map((category) =>
+                                category.children?.map((child, index) => (
+                                    <Link
+                                        key={`category-${child.id}`}
+                                        to={`/products/category/${child.id}`}
+                                        className="category-circle-link"
+                                    >
+                                        <div className="category-circle">
+                                            {child.image ? (
+                                                <img src={child.image} alt={getField(child, 'name')} />
+                                            ) : (
+                                                <span>{categoryIcons[index % categoryIcons.length]}</span>
+                                            )}
+                                        </div>
+                                        <span className="category-circle-name">{getField(child, 'name')}</span>
+                                    </Link>
+                                ))
+                            )}
+                    </div>
+                </section>
+
+                {/* ===== THƯƠNG HIỆU NỔI BẬT ===== */}
+                <section className="section-block brand-section">
+                    <div className="section-header">
+                        <h2>{h.featured_brands}</h2>
+                    </div>
+
+                    <div className="brand-slider-wrap">
+                        <button
+                            type="button"
+                            className="nav-btn brand-nav-btn left"
+                            onClick={() => scrollBrands(-1)}
+                            aria-label="Xem thương hiệu trước"
+                        >
+                            ❮
+                        </button>
+
+                        <div className="brand-slider" ref={brandSliderRef}>
+                            {Array.isArray(brands) && brands.map(brand => (
+                                <Link
+                                    to={`/products/brand/${brand.id}`}
+                                    key={brand.id}
+                                    className="brand-link"
+                                >
+                                    <div className="brand-card">
+                                        <div className="brand-image-wrap">
+                                            <img
+                                                src={brand.image || fallbackProductImage}
+                                                alt={brand.name}
+                                            />
+                                        </div>
+                                        <span className="brand-name">{brand.name}</span>
+                                    </div>
+                                </Link>
+                            ))}
+                        </div>
+
+                        <button
+                            type="button"
+                            className="nav-btn brand-nav-btn right"
+                            onClick={() => scrollBrands(1)}
+                            aria-label="Xem thương hiệu tiếp theo"
+                        >
+                            ❯
+                        </button>
+                    </div>
+                </section>
+                {/* ===== GỢI Ý CỦA BẠN ===== */}
+                {Array.isArray(recommendedProducts) && recommendedProducts.length > 0 && (
+                    <section className="section-block recommendation-section">
+                        <div className="section-header">
+                            <h2>Gợi ý của bạn</h2>
+                        </div>
+
+                        <div className="recommendation-grid">
+                            {paginatedRecommendedProducts.map(product => {
+                                const promotion = product?.promotions?.[0];
+                                const finalPrice = getFinalPrice(product);
+                                const badge = getDiscountBadge(product);
+                                const sold = getSoldInfo(product);
+
+                                return (
+                                    <Link
+                                        to={`/products/${product.id}`}
+                                        className="product-card recommendation-card"
+                                        key={`recommend-${product.id}`}
+                                        style={{ textDecoration: 'none' }}
+                                    >
+                                        <div className="card">
+                                            <div className="image-box">
+                                                {badge && <span className="discount-badge">{badge}</span>}
+
+                                                <img
+                                                    src={getProductImage(product)}
+                                                    alt={getField(product, 'name')}
+                                                />
+                                            </div>
+
+                                            <div className="content">
+                                                {product.brand?.name && (
+                                                    <span className="product-brand">
+                                                        {product.brand.name}
+                                                    </span>
+                                                )}
+
+                                                <h2>{getField(product, 'name')}</h2>
+
+                                                <div className="price-row">
+                                                    <span className="price-now">
+                                                        {formatPrice(finalPrice)}
+                                                    </span>
+
+                                                    {promotion && (
+                                                        <span className="price-old">
+                                                            {formatPrice(product.price)}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <div className="sold-bar">
+                                                    <div className="sold-bar-track">
+                                                        <div
+                                                            className="sold-bar-fill"
+                                                            style={{ width: `${sold.percent}%` }}
+                                                        />
+                                                    </div>
+                                                    <span className="sold-bar-label">{sold.label}</span>
+                                                </div>
+
+                                                <button
+                                                    className="buy-btn"
+                                                    onClick={(e) => {
+                                                        e.preventDefault();
+                                                        navigate(`/products/${product.id}`);
+                                                    }}
+                                                >
+                                                    {h.buy_now}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </Link>
+                                );
+                            })}
+                        </div>
+                        {totalRecommendPages > 1 && (
+                            <div className="recommendation-pagination">
+                                <button
+                                    type="button"
+                                    className="recommend-page-btn"
+                                    disabled={safeRecommendPage === 1}
+                                    onClick={() => goToRecommendPage(safeRecommendPage - 1)}
+                                >
+                                    ❮
+                                </button>
+
+                                {Array.from({ length: totalRecommendPages }, (_, index) => {
+                                    const page = index + 1;
+
+                                    return (
+                                        <button
+                                            type="button"
+                                            key={`recommend-page-${page}`}
+                                            className={`recommend-page-btn ${safeRecommendPage === page ? 'active' : ''}`}
+                                            onClick={() => goToRecommendPage(page)}
+                                        >
+                                            {page}
+                                        </button>
+                                    );
+                                })}
+
+                                <button
+                                    type="button"
+                                    className="recommend-page-btn"
+                                    disabled={safeRecommendPage === totalRecommendPages}
+                                    onClick={() => goToRecommendPage(safeRecommendPage + 1)}
+                                >
+                                    ❯
+                                </button>
+                            </div>
+                        )}
+                    </section>
+                )}
+                {/* ===== TẠI SAO CHỌN CHÚNG TÔI ===== */}
+                <div className="why-choose-us">
+                    <div className="section-header">
+                        <h2>{h.why_us}</h2>
+                        <p>{h.why_us_sub}</p>
+                    </div>
+                    <div className="why-grid">
+                        <div className="why-card">
+                            <div className="why-icon">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                                    <path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z" />
+                                </svg>
+                            </div>
+                            <h3>{h.why_authentic}</h3>
+                            <p>{h.why_authentic_desc}</p>
+                        </div>
+                        <div className="why-card">
+                            <div className="why-icon">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                                    <path d="M3 16V7a1 1 0 0 1 1-1h10v10" />
+                                    <path d="M14 10h4l3 3v3h-7" />
+                                    <circle cx="7" cy="18" r="1.8" />
+                                    <circle cx="17.5" cy="18" r="1.8" />
+                                </svg>
+                            </div>
+                            <h3>{h.why_ship}</h3>
+                            <p>{h.why_ship_desc}</p>
+                        </div>
+                        <div className="why-card">
+                            <div className="why-icon">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                                    <path d="M20.6 12.4 12.7 4.5a2 2 0 0 0-1.4-.6H5a1 1 0 0 0-1 1v6.3c0 .5.2 1 .6 1.4l7.9 7.9a2 2 0 0 0 2.8 0l5.3-5.3a2 2 0 0 0 0-2.8Z" />
+                                    <circle cx="8" cy="8" r="1.3" />
+                                </svg>
+                            </div>
+                            <h3>{h.why_promo}</h3>
+                            <p>{h.why_promo_desc}</p>
+                        </div>
+                        <div className="why-card">
+                            <div className="why-icon">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                                    <path d="M3 11a9 9 0 0 1 18 0" />
+                                    <path d="M21 12v3a2 2 0 0 1-2 2h-1" />
+                                    <rect x="3" y="11" width="4" height="6" rx="1.5" />
+                                    <rect x="17" y="11" width="4" height="6" rx="1.5" />
+                                </svg>
+                            </div>
+                            <h3>{h.why_support}</h3>
+                            <p>{h.why_support_desc}</p>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <Footer />
+        </>
+    );
+}
+
+export default Home;

@@ -1,0 +1,357 @@
+// src/pages/Checkout/CheckoutSuccessPage.jsx
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import Header from '../../components/Header/Header';
+import Footer from '../../components/Footer/Footer';
+import { clearStoredCartCount } from '../../services/cartEvents';
+import { getCheckoutPayment } from '../../services/checkoutService';
+import './CheckoutSuccessPage.css';
+
+const fmt = (value) => Number(value || 0).toLocaleString('vi-VN') + 'đ';
+
+function readStoredPayment() {
+  try {
+    return JSON.parse(localStorage.getItem('last_payment_data') || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function CheckoutSuccessPage() {
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const orderCode =
+    location.state?.orderCode ||
+    searchParams.get('order_code') ||
+    localStorage.getItem('last_order_code') ||
+    '';
+
+  const orderId =
+    location.state?.orderId ||
+    searchParams.get('order_id') ||
+    localStorage.getItem('last_order_id') ||
+    '';
+
+  const initialPaymentMethod =
+    location.state?.paymentMethod ||
+    searchParams.get('payment_method') ||
+    localStorage.getItem('last_payment_method') ||
+    'cod';
+
+  const returnStatus = searchParams.get('status') || '';
+  const initialPayment = location.state?.payment || readStoredPayment();
+
+  const [paymentInfo, setPaymentInfo] = useState(() => ({
+    ...(initialPayment || {}),
+    order_id: orderId,
+    order_code: orderCode,
+    amount:
+      location.state?.totalAmount ||
+      localStorage.getItem('last_order_total') ||
+      initialPayment?.amount ||
+      0,
+    payment_method_key: initialPaymentMethod,
+    payment_status:
+      initialPayment?.status || (initialPaymentMethod === 'cod' ? 'unpaid' : 'pending'),
+  }));
+
+  const [loadingPayment, setLoadingPayment] = useState(Boolean(orderId));
+  const [paymentError, setPaymentError] = useState('');
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [copied, setCopied] = useState('');
+
+  const effectivePaymentMethod =
+    paymentInfo?.payment_method_key || initialPaymentMethod;
+
+  useEffect(() => {
+    clearStoredCartCount();
+  }, []);
+
+  useEffect(() => {
+    if (!orderId) {
+      setLoadingPayment(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const loadPayment = async () => {
+      try {
+        setLoadingPayment(true);
+        const response = await getCheckoutPayment(orderId);
+
+        if (!cancelled && response.success) {
+          setPaymentInfo(response.data);
+          setPaymentError('');
+        }
+      } catch (requestError) {
+        if (!cancelled) {
+          setPaymentError(
+            requestError.response?.data?.message ||
+            'Chưa lấy được trạng thái thanh toán. Bạn có thể kiểm tra lại trong mục Đơn hàng.'
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingPayment(false);
+      }
+    };
+
+    loadPayment();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
+  const currentPaymentStatus =
+    paymentInfo?.payment_status || paymentInfo?.status || '';
+
+  useEffect(() => {
+    const isOnlinePayment = ['bank', 'vnpay'].includes(effectivePaymentMethod);
+    const isFinal = ['paid', 'expired', 'failed'].includes(currentPaymentStatus);
+
+    if (!orderId || !isOnlinePayment || isFinal) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const polling = window.setInterval(async () => {
+      try {
+        const response = await getCheckoutPayment(orderId);
+
+        if (!cancelled && response.success) {
+          setPaymentInfo(response.data);
+          setPaymentError('');
+        }
+      } catch (requestError) {
+        if (!cancelled) {
+          console.error('PAYMENT POLLING ERROR:', requestError);
+        }
+      }
+    }, 4000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(polling);
+    };
+  }, [orderId, effectivePaymentMethod, currentPaymentStatus]);
+
+  useEffect(() => {
+    const expiresAt = paymentInfo?.expires_at;
+
+    if (!expiresAt) {
+      setSecondsLeft(0);
+      return undefined;
+    }
+
+    const updateCountdown = () => {
+      const remaining = Math.max(
+        Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000),
+        0
+      );
+      setSecondsLeft(remaining);
+    };
+
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [paymentInfo?.expires_at]);
+
+  const status = useMemo(() => {
+    const current = paymentInfo?.payment_status || paymentInfo?.status || '';
+
+    if (current === 'paid') return 'paid';
+    if (current === 'failed') return 'failed';
+    if (current === 'expired') return 'expired';
+    if (paymentInfo?.expires_at && secondsLeft === 0) return 'expired';
+    if (effectivePaymentMethod === 'vnpay' && returnStatus === 'failed') return 'failed';
+    if (effectivePaymentMethod === 'cod') return 'cod';
+
+    return 'pending';
+  }, [paymentInfo, effectivePaymentMethod, returnStatus, secondsLeft]);
+
+  const countdownText = useMemo(() => {
+    const minutes = Math.floor(secondsLeft / 60);
+    const seconds = secondsLeft % 60;
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }, [secondsLeft]);
+
+  const copyText = async (value, label) => {
+    if (!value) return;
+
+    try {
+      await navigator.clipboard.writeText(String(value));
+      setCopied(label);
+      window.setTimeout(() => setCopied(''), 1600);
+    } catch {
+      setCopied('Không thể sao chép');
+    }
+  };
+
+  const isBankPending = effectivePaymentMethod === 'bank' && status === 'pending';
+  const isVnpayPending = effectivePaymentMethod === 'vnpay' && status === 'pending';
+
+  const heading =
+    status === 'paid'
+      ? 'Thanh toán thành công!'
+      : status === 'failed'
+        ? 'Thanh toán chưa thành công'
+        : status === 'expired'
+          ? 'Phiên thanh toán đã hết hạn'
+          : isBankPending
+            ? 'Quét mã để thanh toán'
+            : isVnpayPending
+              ? 'Đang xác nhận thanh toán VNPAY'
+              : 'Đặt hàng COD thành công!';
+
+  const icon =
+    status === 'paid' || status === 'cod'
+      ? '✓'
+      : status === 'failed'
+        ? '×'
+        : status === 'expired'
+          ? '⌛'
+          : '…';
+
+  return (
+    <>
+      <Header />
+
+      <main className="success-page">
+        <div className={`success-box payment-${status}`}>
+          <div className="success-icon-wrap">
+            <div className="success-icon">{icon}</div>
+          </div>
+
+          <h1>{heading}</h1>
+
+          {loadingPayment && (
+            <p className="payment-loading-text">Đang tải trạng thái giao dịch...</p>
+          )}
+
+          {!loadingPayment && status === 'cod' && (
+            <p>
+              Cảm ơn bạn đã mua sắm tại <strong>Elly Beauty</strong>.
+              <br />
+              Bạn sẽ thanh toán đúng tổng tiền khi nhận hàng.
+            </p>
+          )}
+
+          {!loadingPayment && status === 'paid' && (
+            <p>Giao dịch đã được xác nhận một lần. Đơn hàng đang được xử lý.</p>
+          )}
+
+          {!loadingPayment && isVnpayPending && (
+            <p>Hệ thống đang chờ thông báo xác nhận từ VNPAY.</p>
+          )}
+
+          {!loadingPayment && status === 'failed' && (
+            <p>
+              Giao dịch bị hủy, không thành công hoặc dữ liệu trả về không hợp lệ.
+              Đơn hàng chưa được ghi nhận là đã thanh toán.
+            </p>
+          )}
+
+          {!loadingPayment && status === 'expired' && (
+            <p>
+              Mã thanh toán đã quá thời gian cho phép. Không chuyển tiền bằng mã QR cũ.
+            </p>
+          )}
+
+          <div className="success-code">
+            <span>Mã đơn hàng</span>
+            <strong>
+              {paymentInfo?.order_code || orderCode || 'Không tìm thấy mã đơn hàng'}
+            </strong>
+          </div>
+
+          {isBankPending && paymentInfo?.qr_url && (
+            <section className="bank-payment-panel">
+              <div className="payment-countdown">
+                Thời gian còn lại: <strong>{countdownText}</strong>
+              </div>
+
+              <img
+                className="bank-qr-image"
+                src={paymentInfo.qr_url}
+                alt={`QR thanh toán đơn ${orderCode}`}
+              />
+
+              <div className="bank-payment-details">
+                <div>
+                  <span>Ngân hàng</span>
+                  <strong>{paymentInfo.bank_name || 'Chưa cấu hình'}</strong>
+                </div>
+
+                <div>
+                  <span>Số tài khoản</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(paymentInfo.bank_account_no, 'Số tài khoản')}
+                  >
+                    {paymentInfo.bank_account_no || 'Chưa cấu hình'}
+                  </button>
+                </div>
+
+                <div>
+                  <span>Chủ tài khoản</span>
+                  <strong>{paymentInfo.bank_account_name || 'Chưa cấu hình'}</strong>
+                </div>
+
+                <div>
+                  <span>Số tiền</span>
+                  <strong>{fmt(paymentInfo.amount)}</strong>
+                </div>
+
+                <div>
+                  <span>Nội dung</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(paymentInfo.transfer_content, 'Nội dung')}
+                  >
+                    {paymentInfo.transfer_content}
+                  </button>
+                </div>
+              </div>
+
+              {copied && <div className="copy-notice">Đã sao chép: {copied}</div>}
+
+              <p className="bank-warning">
+                Chuyển đúng số tiền và giữ nguyên nội dung. Một mã giao dịch ngân hàng chỉ được dùng để xác nhận một đơn.
+              </p>
+            </section>
+          )}
+
+          {isVnpayPending && paymentInfo?.payment_url && (
+            <a className="btn-vnpay" href={paymentInfo.payment_url}>
+              Mở lại trang thanh toán VNPAY
+            </a>
+          )}
+
+          {paymentError && <div className="payment-status-error">{paymentError}</div>}
+
+          <div className="success-note">
+            Vui lòng lưu mã đơn hàng để tra cứu khi cần hỗ trợ.
+          </div>
+
+          <div className="success-actions">
+            <Link to="/" className="btn-home">
+              Về trang chủ
+            </Link>
+
+            <Link to="/profile" className="btn-orders">
+              Xem đơn hàng
+            </Link>
+          </div>
+        </div>
+      </main>
+
+      <Footer />
+    </>
+  );
+}
+
+export default CheckoutSuccessPage;
