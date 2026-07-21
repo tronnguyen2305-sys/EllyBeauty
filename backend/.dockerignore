@@ -1,8 +1,8 @@
-.git
+﻿.git
 .github
 .env
-vendor
-node_modules
+vendor/
+node_modules/
 storage/logs/*
-tests
+tests/
 README.md
