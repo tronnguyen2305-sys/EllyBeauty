@@ -1,10 +1,10 @@
 <?php
-// bootstrap/app.php
 
+use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\LanguageMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
-use App\Http\Middleware\LanguageMiddleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -14,11 +14,23 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        /*
+        |--------------------------------------------------------------------------
+        | Middleware ngôn ngữ cho toàn bộ API
+        |--------------------------------------------------------------------------
+        */
         $middleware->appendToGroup('api', LanguageMiddleware::class);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Middleware alias
+        |--------------------------------------------------------------------------
+        */
         $middleware->alias([
-            'auth.api' => \App\Http\MiddLeware\AuthenticateApiToken::class,
+            'auth.api' => AuthenticateApiToken::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
-    })->create();
+    })
+    ->create();
