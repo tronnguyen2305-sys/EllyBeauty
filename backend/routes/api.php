@@ -187,3 +187,9 @@ Route::post(
     [AcneAnalysisController::class, 'analyze']
 );
 Route::get('/lipstick/catalog', [LipstickController::class, 'catalog']);
+Route::get('/health', function () {
+    return response()->json([
+        'success' => true,
+        'message' => 'Elly Beauty API đang hoạt động',
+    ]);
+});
