@@ -26,7 +26,7 @@ function Login() {
 
         try {
             const response = await axios.post(
-                'http://127.0.0.1:8000/api/auth/login',
+                'https://ellybeauty-api.onrender.com/api/auth/login',
                 formData,
                 {
                     headers: {
@@ -141,7 +141,7 @@ function Login() {
                         className="social-btn google"
                         // Bước 25: initiateOAuthLogin('google') -> ::C_DangNhap
                         onClick={() => {
-                            window.location.href = 'http://127.0.0.1:8000/auth/google';
+                            window.location.href = 'https://ellybeauty-api.onrender.com/auth/google';
                         }}
                     >
                         <span className="google-logo-text">
@@ -159,7 +159,7 @@ function Login() {
                         className="social-btn facebook"
                         // Bước 25: initiateOAuthLogin('facebook') -> ::C_DangNhap
                         onClick={() => {
-                            window.location.href = 'http://localhost:8000/auth/facebook';
+                            window.location.href = 'https://ellybeauty-api.onrender.com/auth/facebook';
                         }}
                     >
                         Facebook

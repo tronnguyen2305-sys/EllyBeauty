@@ -27,7 +27,7 @@ function Home() {
     const heroImage = 'images/banner.png';
 
     useEffect(() => {
-        fetch('http://localhost:8000/api/products', {
+        fetch('https://ellybeauty-api.onrender.com/api/products', {
             headers: { 'Accept-Language': language },
         })
             .then(res => res.json())
@@ -36,7 +36,7 @@ function Home() {
     }, [language]);
 
     useEffect(() => {
-        fetch('http://127.0.0.1:8000/api/menu', {
+        fetch('https://ellybeauty-api.onrender.com/api/menu', {
             headers: { 'Accept-Language': language },
         })
             .then(res => res.json())
@@ -45,14 +45,14 @@ function Home() {
     }, [language]);
 
     useEffect(() => {
-        fetch('http://localhost:8000/api/vouchers')
+        fetch('https://ellybeauty-api.onrender.com/api/vouchers')
             .then(res => res.json())
             .then(data => setVouchers(data))
             .catch(err => console.log(err));
     }, []);
 
     useEffect(() => {
-        fetch('http://localhost:8000/api/brands')
+        fetch('https://ellybeauty-api.onrender.com/api/brands')
             .then(res => res.json())
             .then(data => setBrands(data))
             .catch(err => console.log(err));
@@ -63,7 +63,7 @@ function Home() {
             localStorage.getItem('api_token') ||
             localStorage.getItem('auth_token');
 
-        fetch('http://localhost:8000/api/recommendations?limit=90', {
+        fetch('https://ellybeauty-api.onrender.com/api/recommendations?limit=90', {
             headers: {
                 'Accept': 'application/json',
                 'Accept-Language': language,

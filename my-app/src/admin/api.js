@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+const API_BASE = import.meta.env.VITE_API_URL || 'https://ellybeauty-api.onrender.com/api';
 
 export async function adminFetch(path, options = {}) {
     const token = localStorage.getItem('token');

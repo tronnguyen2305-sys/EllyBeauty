@@ -25,30 +25,30 @@ function ProductListPage({ type }) {
 
     const getApiUrl = () => {
         if (type === "all") {
-            return "http://127.0.0.1:8000/api/products/all?per_page=100";
+            return "https://ellybeauty-api.onrender.com/api/products/all?per_page=100";
         }
 
         if (type === "voucher") {
-            return `http://127.0.0.1:8000/api/vouchers/${value}/products`;
+            return `https://ellybeauty-api.onrender.com/api/vouchers/${value}/products`;
         }
 
         if (type === "flashsale") {
-            return "http://127.0.0.1:8000/api/flashsale/products";
+            return "https://ellybeauty-api.onrender.com/api/flashsale/products";
         }
 
         if (type === "category") {
-            return `http://127.0.0.1:8000/api/categories/${value}/products`;
+            return `https://ellybeauty-api.onrender.com/api/categories/${value}/products`;
         }
 
         if (type === "brand") {
-            return `http://127.0.0.1:8000/api/brands/${value}/products`;
+            return `https://ellybeauty-api.onrender.com/api/brands/${value}/products`;
         }
 
         if (type === "search") {
-            return `http://127.0.0.1:8000/api/products/search/${value}`;
+            return `https://ellybeauty-api.onrender.com/api/products/search/${value}`;
         }
 
-        return "http://127.0.0.1:8000/api/products/all?per_page=100";
+        return "https://ellybeauty-api.onrender.com/api/products/all?per_page=100";
     };
     const getPageTitle = () => {
         if (type === "flashsale") return "Flash Sale";
@@ -76,7 +76,7 @@ function ProductListPage({ type }) {
     }, [type, value]);
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/menu")
+        fetch("https://ellybeauty-api.onrender.com/api/menu")
             .then((res) => res.json())
             .then((data) => {
                 const menuData = Array.isArray(data) ? data : data.data || [];
@@ -100,7 +100,7 @@ function ProductListPage({ type }) {
         const image = product.image || product.images?.[0]?.image_url || product.images?.[0]?.image;
         if (!image) return "/no-image.png";
         if (image.startsWith("http")) return image;
-        return `http://127.0.0.1:8000/storage/${image}`;
+        return `https://ellybeauty-api.onrender.com/storage/${image}`;
     };
 
     const getFinalPrice = (product) => {

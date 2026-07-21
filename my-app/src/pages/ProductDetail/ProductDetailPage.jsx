@@ -31,7 +31,7 @@ function ProductDetailPage() {
         setQuantity(1);
         setActiveTab("description");
 
-        fetch(`http://127.0.0.1:8000/api/products/${id}`)
+        fetch(`https://ellybeauty-api.onrender.com/api/products/${id}`)
             .then((r) => r.json())
             .then((data) => {
                 const p = data?.data || data;
@@ -40,8 +40,8 @@ function ProductDetailPage() {
 
                 const catId = p?.category_id || p?.category?.id;
                 const relUrl = catId
-                    ? `http://127.0.0.1:8000/api/categories/${catId}/products`
-                    : `http://127.0.0.1:8000/api/products`;
+                    ? `https://ellybeauty-api.onrender.com/api/categories/${catId}/products`
+                    : `https://ellybeauty-api.onrender.com/api/products`;
 
                 fetch(relUrl)
                     .then((r) => r.json())
@@ -66,7 +66,7 @@ function ProductDetailPage() {
     const resolveUrl = (src) => {
         if (!src) return "/no-image.png";
         if (src.startsWith("http")) return src;
-        return `http://127.0.0.1:8000/storage/${src}`;
+        return `https://ellybeauty-api.onrender.com/storage/${src}`;
     };
 
     const getPromotion = () => product?.promotions?.[0] || null;

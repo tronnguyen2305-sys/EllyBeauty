@@ -33,7 +33,7 @@ import './Profile.css';
 import { useNavigate } from "react-router-dom";
 import { logoutApi } from "../../services/authApi";
 import { clearStoredCartCount } from "../../services/cartEvents";
-const API_BASE = 'http://127.0.0.1:8000';
+const API_BASE = 'https://ellybeauty-api.onrender.com';
 const ORDERS_PER_PAGE = 3;
 
 const SAMPLE_VOUCHERS = [

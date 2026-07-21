@@ -97,7 +97,7 @@ function Header() {
             localStorage.getItem('api_token') ||
             localStorage.getItem('auth_token');
 
-        fetch('http://localhost:8000/api/recommendations/search', {
+        fetch('https://ellybeauty-api.onrender.com/api/recommendations/search', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -136,7 +136,7 @@ function Header() {
         if (!token) return;
 
         try {
-            const res = await fetch('http://127.0.0.1:8000/api/auth/me', {
+            const res = await fetch('https://ellybeauty-api.onrender.com/api/auth/me', {
                 headers: {
                     Authorization: `Bearer ${token}`,
                     Accept: 'application/json',
@@ -161,7 +161,7 @@ function Header() {
 
         const timer = setTimeout(() => {
             fetch(
-                `http://127.0.0.1:8000/api/products/suggestions/${encodeURIComponent(keyword)}`
+                `https://ellybeauty-api.onrender.com/api/products/suggestions/${encodeURIComponent(keyword)}`
             )
                 .then((res) => res.json())
                 .then((data) => {
@@ -173,7 +173,7 @@ function Header() {
         return () => clearTimeout(timer);
     }, [searchKeyword]);
     useEffect(() => {
-        fetch('http://127.0.0.1:8000/api/menu', {
+        fetch('https://ellybeauty-api.onrender.com/api/menu', {
             headers: { 'Accept-Language': language },
         })
             .then(res => res.json())

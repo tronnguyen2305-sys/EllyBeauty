@@ -8,7 +8,7 @@ export default function MyVoucher() {
     const [selected, setSelected] = useState(null);
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/my-vouchers", {
+        fetch("https://ellybeauty-api.onrender.com/api/my-vouchers", {
             headers: {
                 Authorization: `Bearer ${localStorage.getItem("token")}`,
                 Accept: "application/json",

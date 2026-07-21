@@ -30,7 +30,7 @@ const Register = () => {
         setLoading(true);
         try {
             const response = await axios.post(
-                'http://localhost:8000/api/auth/register',
+                'https://ellybeauty-api.onrender.com/api/auth/register',
                 formData,
                 {
                     headers: {
@@ -91,7 +91,7 @@ const Register = () => {
                                 className="social-btn google"
                                 // Bước 27: initiateOAuthRegistration('google') -> ::C_DangKy
                                 onClick={() => {
-                                    window.location.href = 'http://127.0.0.1:8000/auth/google';
+                                    window.location.href = 'https://ellybeauty-api.onrender.com/auth/google';
                                 }}
                             >
                                 <span className="google-logo-text">
@@ -105,7 +105,7 @@ const Register = () => {
                                 // Bước 27: initiateOAuthRegistration('facebook') -> ::C_DangKy
                                 onClick={() => {
                                     window.location.href =
-                                        'http://localhost:8000/auth/facebook';
+                                        'https://ellybeauty-api.onrender.com/auth/facebook';
                                 }}
                             >
                                 Facebook
