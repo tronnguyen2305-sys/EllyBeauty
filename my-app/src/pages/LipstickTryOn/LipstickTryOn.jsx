@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import './LipstickTryOn.css';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
-import { fetchLipstickCatalog } from '../../services/lipstickCatalogService';
+import { fetchLipstickCatalog } from '../../services/Lipstickcatalogservice';
 import { analyzeLips } from '../../services/Liptryonservice';
 import { addToCart } from '../../services/cartService';
 import { increaseCartCount } from '../../services/cartEvents';
