@@ -156,7 +156,7 @@ Route::middleware('auth.api')->group(function () {
     Route::post('/orders/{orderId}/cancel-action', [OrderController::class, 'cancelAction']);
     // Boundary HuyDonHang: 20. submitCancelOrder(orderId, reason)
     Route::patch('/orders/{orderId}/submit-cancel', [OrderController::class, 'submitCancelOrder']);
-    Route::get('/my-vouchers',  [UserVoucherController::class, 'index']);
+    Route::get('/my-vouchers',  [UserVoucherController::class, 'requestDiscountCodes']);
 
     // Cart
     Route::prefix('cart')->group(function () {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Models\Voucher;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -10,10 +11,19 @@ use Illuminate\Validation\Rule;
 
 class VoucherController extends Controller
 {
+    /**
+     * API công khai GET /api/vouchers.
+     * Trả về mảng voucher trực tiếp để tương thích frontend cũ.
+     */
+    public function index(): JsonResponse
+    {
+        return response()->json($this->loadVoucherList());
+    }
+
     // Boundary XemMaGiamGia -> Controller: requestVoucherList()
     public function requestVoucherList(): JsonResponse
     {
-        $dsVoucher = Voucher::getAllVoucher();
+        $dsVoucher = $this->loadVoucherList();
 
         return response()->json([
             'dsVoucher' => $dsVoucher,
@@ -157,6 +167,63 @@ class VoucherController extends Controller
     public function deleteCoupon($id): JsonResponse
     {
         return $this->deleteVoucher($id);
+    }
+
+    /**
+     * GET /api/vouchers/{voucherId}/products
+     * Ưu tiên phương thức/quan hệ có sẵn; nếu chưa có thì lọc theo brand_id/category_id.
+     */
+    public function getVoucherProducts($voucherId): JsonResponse
+    {
+        $voucher = Voucher::query()->find($voucherId);
+
+        if (!$voucher) {
+            return response()->json([
+                'message' => 'Không tìm thấy mã giảm giá.',
+                'products' => [],
+                'data' => [],
+            ], 404);
+        }
+
+        if (method_exists($voucher, 'products')) {
+            $products = $voucher->products()->get();
+
+            return response()->json([
+                'products' => $products,
+                'data' => $products,
+            ]);
+        }
+
+        $query = Product::query();
+
+        if (!empty($voucher->category_id)) {
+            $query->where('category_id', $voucher->category_id);
+        }
+
+        if (!empty($voucher->brand_id)) {
+            $query->where('brand_id', $voucher->brand_id);
+        }
+
+        if (isset($voucher->is_active)) {
+            $query->where('is_active', 1);
+        }
+
+        $products = $query->get();
+
+        return response()->json([
+            'products' => $products,
+            'data' => $products,
+        ]);
+    }
+
+    /**
+     * Tải danh sách voucher mà không phụ thuộc vào phương thức model tự tạo.
+     */
+    private function loadVoucherList()
+    {
+        return Voucher::query()
+            ->orderByDesc('id')
+            ->get();
     }
 
     private function validateVoucherData(Request $request, bool $partial = false, $voucherId = null): array

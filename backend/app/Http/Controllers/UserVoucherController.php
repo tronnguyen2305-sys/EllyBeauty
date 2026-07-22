@@ -13,6 +13,14 @@ use Illuminate\Http\Request;
  */
 class UserVoucherController extends Controller
 {
+    /**
+     * Alias cho route GET /api/my-vouchers.
+     */
+    public function index(Request $request)
+    {
+        return $this->requestDiscountCodes($request);
+    }
+
     /** Bước 2: requestAccountInfo(userId) */
     public function requestAccountInfo(Request $request)
     {
