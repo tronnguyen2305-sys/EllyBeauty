@@ -1,6 +1,7 @@
 <?php
 
 return [
+
     'paths' => [
         'api/*',
         'sanctum/csrf-cookie',
@@ -8,10 +9,17 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => array_values(array_filter([
-        env('FRONTEND_URL'),
+    'allowed_origins' => [
+        'https://ellybeauty.io.vn',
+        'https://www.ellybeauty.io.vn',
+
+        // Giữ URL Render cũ trong thời gian kiểm tra
+        'https://ellybeauty-frontend.onrender.com',
+
+        // Local
         'http://localhost:5173',
-    ])),
+        'http://127.0.0.1:5173',
+    ],
 
     'allowed_origins_patterns' => [],
 
@@ -22,4 +30,5 @@ return [
     'max_age' => 0,
 
     'supports_credentials' => false,
+
 ];
