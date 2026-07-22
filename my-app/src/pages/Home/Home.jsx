@@ -24,7 +24,7 @@ function Home() {
     const h = t.home;
     const v = t.voucher;
 
-    const heroImage = 'images/banner.png';
+    const heroImage = '/images/banner.png';
 
     useEffect(() => {
         fetch('https://ellybeauty-api.onrender.com/api/products', {
