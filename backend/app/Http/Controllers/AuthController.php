@@ -9,7 +9,6 @@ use App\Models\UserProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -124,7 +123,6 @@ class AuthController extends Controller
             });
 
             $token = $this->issueToken($user);
-            Auth::login($user);
 
             try {
                 Mail::to($user->email)->send(new WelcomeMail($user));
@@ -210,7 +208,6 @@ class AuthController extends Controller
 
         try {
             $token = $this->issueToken($user);
-            Auth::login($user);
             $userData = $this->serializeUser($user);
 
             return response()->json([
@@ -268,8 +265,13 @@ class AuthController extends Controller
         try {
             $socialite = Socialite::driver($provider)->stateless();
 
-            // App Facebook của dự án chỉ yêu cầu public_profile.
+            if ($provider === 'google') {
+                // Chỉ yêu cầu các quyền đăng nhập cơ bản.
+                $socialite->setScopes(['openid', 'profile', 'email']);
+            }
+
             if ($provider === 'facebook') {
+                // Facebook App hiện tại chỉ cần thông tin hồ sơ công khai.
                 $socialite->setScopes(['public_profile']);
             }
 
@@ -505,14 +507,57 @@ class AuthController extends Controller
                         );
                     }
 
-                    $user = User::findUserByEmail($email);
+                    $providerColumn = $provider === 'google'
+                        ? 'google_id'
+                        : 'facebook_id';
+
+                    if (!Schema::hasColumn('users', $providerColumn)) {
+                        throw new RuntimeException(
+                            "Bảng users chưa có cột {$providerColumn}."
+                        );
+                    }
+
+                    /*
+                     * Ưu tiên tìm theo provider ID, sau đó mới tìm theo email.
+                     * Điều này tránh tạo trùng tài khoản và tránh gắn một
+                     * provider ID cho nhầm người dùng.
+                     */
+                    $user = User::query()
+                        ->where($providerColumn, $providerId)
+                        ->first();
+
+                    if (!$user) {
+                        $user = User::findUserByEmail($email);
+                    }
 
                     if ($user) {
-                        User::linkOAuthAccount(
-                            (int) $user->id,
+                        $user->linkOAuthAccount(
                             $provider,
                             $providerId
                         );
+
+                        $updates = [];
+
+                        if (
+                            trim((string) $user->name) === '' &&
+                            $name !== ''
+                        ) {
+                            $updates['name'] = $name;
+                        }
+
+                        if (
+                            empty($user->avatar) &&
+                            !empty($avatar) &&
+                            Schema::hasColumn('users', 'avatar')
+                        ) {
+                            $updates['avatar'] = $avatar;
+                        }
+
+                        if ($updates !== []) {
+                            $user->forceFill($updates)->saveOrFail();
+                        }
+
+                        $user->refresh();
                     } else {
                         $user = User::createOAuthUser(
                             $email,
@@ -523,16 +568,25 @@ class AuthController extends Controller
                         );
                     }
 
-                    $token = User::createSession($user);
+                    $this->syncSocialProfile(
+                        $user,
+                        $name,
+                        is_string($avatar) ? $avatar : null
+                    );
 
-                    if (!$token) {
+                    /*
+                     * Chỉ tạo token qua một đường duy nhất để không còn lỗi
+                     * static/instance giữa AuthController và User model.
+                     */
+                    $token = $this->issueToken($user);
+
+                    if ($token === '') {
                         throw new RuntimeException(
                             'Không thể tạo token đăng nhập.'
                         );
                     }
 
-                    Auth::login($user);
-
+        
                     $targetUrl =
                         $frontendUrl
                         . '/social-auth?token='
@@ -577,14 +631,22 @@ class AuthController extends Controller
                 return redirect()->away($cachedRedirect);
             }
 
-            $message = str_contains(
-                strtolower($error->getMessage()),
-                'authorization code has been used'
-            )
-                ? 'Phiên đăng nhập Facebook đã được sử dụng. '
-                . 'Vui lòng bấm Facebook lại một lần.'
-                : 'Không thể xác thực bằng '
-                . ucfirst($provider) . '.';
+            $errorMessage = strtolower($error->getMessage());
+
+            if (str_contains($errorMessage, 'authorization code has been used')) {
+                $message = 'Phiên đăng nhập đã hết hiệu lực. '
+                    . 'Vui lòng bấm đăng nhập lại một lần.';
+            } elseif (
+                str_contains($errorMessage, 'access_denied') ||
+                str_contains($errorMessage, 'permission') ||
+                str_contains($errorMessage, 'blocked')
+            ) {
+                $message = 'Tài khoản chưa được cấp quyền đăng nhập bằng '
+                    . ucfirst($provider) . '.';
+            } else {
+                $message = 'Không thể xác thực bằng '
+                    . ucfirst($provider) . '.';
+            }
 
             return redirect()->away(
                 $frontendUrl
@@ -840,7 +902,6 @@ class AuthController extends Controller
             $this->revokeToken($user);
         }
 
-        Auth::logout();
 
         return response()->json([
             'success' => true,
@@ -959,39 +1020,33 @@ class AuthController extends Controller
 
     private function issueToken(User $user): string
     {
-        if (method_exists($user, 'clearToken')) {
-            $user->clearToken();
+        if (!Schema::hasColumn('users', 'api_token')) {
+            throw new RuntimeException(
+                'Bảng users chưa có cột api_token.'
+            );
         }
 
-        if (method_exists($user, 'generateToken')) {
-            return (string) $user->generateToken();
+        /*
+         * createSession() là instance method của đối tượng $user.
+         */
+        $token = $user->createSession();
+
+        if (trim($token) === '') {
+            throw new RuntimeException(
+                'User model không tạo được token đăng nhập.'
+            );
         }
 
-        if (method_exists($user, 'createSession')) {
-            return (string) $user->createSession();
-        }
-
-        throw new RuntimeException(
-            'User model chưa có generateToken() hoặc createSession()'
-        );
+        return $token;
     }
 
     private function revokeToken(User $user): void
     {
-        if (method_exists($user, 'clearToken')) {
-            $user->clearToken();
+        if (!Schema::hasColumn('users', 'api_token')) {
             return;
         }
 
-        if (method_exists($user, 'deleteSession')) {
-            $user->deleteSession();
-            return;
-        }
-
-        if (Schema::hasColumn('users', 'api_token')) {
-            $user->api_token = null;
-            $user->save();
-        }
+        $user->clearToken();
     }
 
     private function serializeUser(User $user): array

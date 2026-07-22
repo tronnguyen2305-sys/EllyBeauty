@@ -40,21 +40,37 @@ class User extends Authenticatable
 
     public function generateToken(): string
     {
-        $this->api_token = Str::random(60);
-        $this->save();
-        return $this->api_token;
+        if (!Schema::hasColumn($this->getTable(), 'api_token')) {
+            throw new \RuntimeException(
+                'Bảng users chưa có cột api_token.'
+            );
+        }
+
+        $token = Str::random(80);
+
+        $this->forceFill([
+            'api_token' => $token,
+        ])->saveOrFail();
+
+        return $token;
     }
 
 
     public function clearToken(): void
     {
-        $this->api_token = null;
-        $this->save();
+        if (!Schema::hasColumn($this->getTable(), 'api_token')) {
+            return;
+        }
+
+        $this->forceFill([
+            'api_token' => null,
+        ])->saveOrFail();
     }
 
     public function isActive(): bool
     {
-        return $this->is_active === true;
+        return !Schema::hasColumn($this->getTable(), 'is_active')
+            || (bool) $this->is_active;
     }
     public function profile()
     {
@@ -128,7 +144,14 @@ class User extends Authenticatable
     /** invalidateAllSessions(username) -> Sơ đồ Đổi mật khẩu */
     public function invalidateAllSessions(): bool
     {
-        $this->api_token = null;
+        if (!Schema::hasColumn($this->getTable(), 'api_token')) {
+            return true;
+        }
+
+        $this->forceFill([
+            'api_token' => null,
+        ]);
+
         return $this->save();
     }
 
@@ -147,7 +170,14 @@ class User extends Authenticatable
     /** deleteSession(sessionId) -> Sơ đồ Đăng xuất */
     public function deleteSession(): bool
     {
-        $this->api_token = null;
+        if (!Schema::hasColumn($this->getTable(), 'api_token')) {
+            return true;
+        }
+
+        $this->forceFill([
+            'api_token' => null,
+        ]);
+
         return $this->save();
     }
 
@@ -157,42 +187,116 @@ class User extends Authenticatable
         return static::with(['profile', 'addresses'])->find($userId);
     }
 
-    /** linkOAuthAccount(userId, provider, provider_id) -> Sơ đồ Đăng ký OAuth */
-    public static function linkOAuthAccount(
-        int $userId,
+    /** linkOAuthAccount(provider, provider_id) -> Liên kết OAuth */
+    public function linkOAuthAccount(
         string $provider,
         string $providerId
     ): bool {
+        $provider = strtolower(trim($provider));
+        $providerId = trim($providerId);
+
         if (!in_array($provider, ['google', 'facebook'], true)) {
-            return false;
+            throw new \InvalidArgumentException(
+                'Nhà cung cấp OAuth không hợp lệ.'
+            );
+        }
+
+        if ($providerId === '') {
+            throw new \InvalidArgumentException(
+                'Provider ID không được để trống.'
+            );
         }
 
         $column = $provider === 'google'
             ? 'google_id'
             : 'facebook_id';
 
-        if (!Schema::hasColumn('users', $column)) {
-            return false;
+        if (!Schema::hasColumn($this->getTable(), $column)) {
+            throw new \RuntimeException(
+                "Bảng users chưa có cột {$column}."
+            );
         }
 
-        return (bool) static::where('id', $userId)
-            ->update([
-                $column => $providerId,
-            ]);
+        $owner = static::query()
+            ->where($column, $providerId)
+            ->where(
+                $this->getKeyName(),
+                '!=',
+                $this->getKey()
+            )
+            ->first();
+
+        if ($owner) {
+            throw new \RuntimeException(
+                'Tài khoản OAuth này đã được liên kết với người dùng khác.'
+            );
+        }
+
+        $this->forceFill([
+            $column => $providerId,
+        ]);
+
+        return $this->save();
     }
 
-    /** createOAuthUser(email, name, provider, provider_id) -> Sơ đồ Đăng ký OAuth */
-    public static function createOAuthUser(string $email, ?string $name, string $provider, string $providerId): self
-    {
-        $field = $provider === 'google' ? 'google_id' : 'facebook_id';
-        return static::create([
+    /** createOAuthUser(email, name, provider, provider_id) -> Tạo user OAuth */
+    public static function createOAuthUser(
+        string $email,
+        ?string $name,
+        string $provider,
+        string $providerId,
+        ?string $avatar = null
+    ): self {
+        $provider = strtolower(trim($provider));
+        $providerId = trim($providerId);
+        $email = trim($email);
+
+        if (!in_array($provider, ['google', 'facebook'], true)) {
+            throw new \InvalidArgumentException(
+                'Nhà cung cấp OAuth không hợp lệ.'
+            );
+        }
+
+        if ($providerId === '') {
+            throw new \InvalidArgumentException(
+                'Provider ID không được để trống.'
+            );
+        }
+
+        if ($email === '') {
+            throw new \InvalidArgumentException(
+                'Email OAuth không được để trống.'
+            );
+        }
+
+        $field = $provider === 'google'
+            ? 'google_id'
+            : 'facebook_id';
+
+        if (!Schema::hasColumn('users', $field)) {
+            throw new \RuntimeException(
+                "Bảng users chưa có cột {$field}."
+            );
+        }
+
+        $data = [
             'name' => $name ?: explode('@', $email)[0],
             'email' => $email,
             $field => $providerId,
-            'password' => Hash::make(Str::random(32)),
+            'password' => Hash::make(Str::random(40)),
             'role_id' => 2,
             'is_active' => true,
-        ]);
+        ];
+
+        if (
+            $avatar !== null &&
+            $avatar !== '' &&
+            Schema::hasColumn('users', 'avatar')
+        ) {
+            $data['avatar'] = $avatar;
+        }
+
+        return static::create($data);
     }
 
     /** createNewUser(name, email, provider) -> Sơ đồ Đăng nhập OAuth */
