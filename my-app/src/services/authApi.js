@@ -1,151 +1,371 @@
 import axios from 'axios';
 
-export const API_URL = import.meta.env.VITE_API_URL || 'https://ellybeauty-api.onrender.com/api';
+export const API_URL = (
+  import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api'
+).replace(/\/+$/, '');
 
-export const getToken = () => {
-    return localStorage.getItem('token');
-};
+export const API_BASE_URL = API_URL;
+
+const api = axios.create({
+  baseURL: API_URL,
+  headers: {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  },
+});
+
+export const getToken = () =>
+  localStorage.getItem('token') ||
+  localStorage.getItem('api_token') ||
+  localStorage.getItem('auth_token');
+
+export const getAuthToken = getToken;
 
 export const authHeader = () => {
-    const token = getToken();
+  const token = getToken();
 
-    if (!token) {
-        return {
-            headers: {
-                Accept: 'application/json',
-            },
-        };
-    }
-
-    return {
-        headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-        },
-    };
+  return {
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  };
 };
+
+export const getAuthHeaders = () => authHeader().headers;
+
+api.interceptors.request.use((config) => {
+  const token = getToken();
+
+  config.headers = config.headers || {};
+  config.headers.Accept = 'application/json';
+
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+
+  return config;
+});
+
+const extractToken = (payload) =>
+  payload?.token ||
+  payload?.access_token ||
+  payload?.api_token ||
+  payload?.data?.token ||
+  payload?.data?.access_token ||
+  payload?.data?.api_token ||
+  payload?.user?.api_token ||
+  payload?.data?.user?.api_token ||
+  null;
+
+const extractUser = (payload) =>
+  payload?.user || payload?.data?.user || null;
+
+export const saveAuthData = (payload) => {
+  const token = extractToken(payload);
+  const user = extractUser(payload);
+
+  if (token) {
+    localStorage.setItem('token', token);
+  }
+
+  if (user) {
+    localStorage.setItem('user', JSON.stringify(user));
+  }
+
+  if (token || user) {
+    window.dispatchEvent(new Event('authChanged'));
+  }
+
+  return payload;
+};
+
+export const clearAuthData = () => {
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+  localStorage.removeItem('api_token');
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('cart_count');
+
+  window.dispatchEvent(new Event('authChanged'));
+};
+
+const getData = (response) => response.data;
+
+const throwApiError = (error) => {
+  const message =
+    error?.response?.data?.message ||
+    error?.response?.data?.error ||
+    error?.message ||
+    'Có lỗi xảy ra. Vui lòng thử lại.';
+
+  const apiError = new Error(message);
+  apiError.status = error?.response?.status;
+  apiError.errors = error?.response?.data?.errors || null;
+  apiError.response = error?.response || null;
+
+  throw apiError;
+};
+
+/* ========================= ĐĂNG KÝ ========================= */
+
+export const registerApi = async (data) => {
+  const response = await axios.post(`${API_URL}/auth/register`, data, {
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+  });
+
+  saveAuthData(response.data);
+  return response;
+};
+
+export const submitRegistration = (
+  email,
+  password,
+  confirmPassword,
+  name = ''
+) =>
+  api
+    .post('/auth/register', {
+      name,
+      email,
+      password,
+      confirmPassword,
+      password_confirmation: confirmPassword,
+    })
+    .then(getData)
+    .then(saveAuthData)
+    .catch(throwApiError);
+
+export const register = ({
+  name = '',
+  email,
+  password,
+  confirmPassword,
+  password_confirmation,
+}) =>
+  submitRegistration(
+    email,
+    password,
+    confirmPassword || password_confirmation,
+    name
+  );
+
+/* ========================= ĐĂNG NHẬP ========================= */
 
 export const loginApi = async (data) => {
-    const res = await axios.post(`${API_URL}/auth/login`, data, {
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-        },
-    });
+  const response = await axios.post(`${API_URL}/auth/login`, data, {
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+  });
 
-    console.log("LOGIN RESPONSE:", res.data);
-
-    const token =
-        res.data.token ||
-        res.data.api_token ||
-        res.data.access_token ||
-        res.data.user?.api_token ||
-        res.data.data?.token ||
-        res.data.data?.api_token ||
-        res.data.data?.access_token ||
-        res.data.data?.user?.api_token;
-
-    console.log("TOKEN SAVE:", token);
-
-    if (!token) {
-        throw new Error("Backend không trả token. Hãy kiểm tra response login trong Console.");
-    }
-
-    localStorage.setItem("token", token);
-
-    const user =
-        res.data.user ||
-        res.data.data?.user ||
-        null;
-
-    if (user) {
-        localStorage.setItem("user", JSON.stringify(user));
-    }
-
-    return res;
+  saveAuthData(response.data);
+  return response;
 };
 
-export const registerApi = (data) => {
-    return axios.post(`${API_URL}/auth/register`, data, {
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-        },
-    });
+export const submitLogin = (email, password) =>
+  api
+    .post('/auth/login', { email, password })
+    .then(getData)
+    .then(saveAuthData)
+    .catch(throwApiError);
+
+export const login = ({ email, password }) =>
+  submitLogin(email, password);
+
+/* ========================= GOOGLE / FACEBOOK ========================= */
+
+const redirectToProvider = (provider) => {
+  const normalizedProvider = String(provider || '')
+    .trim()
+    .toLowerCase();
+
+  if (!['google', 'facebook'].includes(normalizedProvider)) {
+    throw new Error('Nhà cung cấp đăng nhập không hợp lệ.');
+  }
+
+  window.location.href =
+    `${API_URL}/auth/${normalizedProvider}/redirect`;
 };
+
+export const initiateOauthLogin = redirectToProvider;
+export const initiateOAuthLogin = redirectToProvider;
+export const initiateOAuthRegistration = redirectToProvider;
+export const initiateOauthRegistration = redirectToProvider;
+
+/* ========================= TÀI KHOẢN ========================= */
 
 export const getMeApi = () => {
-    const token = getToken();
+  if (!getToken()) {
+    return Promise.reject(new Error('Chưa có token đăng nhập'));
+  }
 
-    if (!token) {
-        return Promise.reject(new Error('Chưa có token đăng nhập'));
-    }
-
-    return axios.get(`${API_URL}/auth/me`, authHeader());
+  return axios.get(`${API_URL}/auth/me`, authHeader());
 };
 
-export const logoutApi = () => {
-    const token = getToken();
+export const requestAccountPage = () =>
+  getMeApi().then(getData).catch(throwApiError);
 
-    return axios.post(
-        `${API_URL}/auth/logout`,
-        {},
-        {
-            headers: {
-                Authorization: `Bearer ${token}`,
-                Accept: 'application/json',
-            },
-        }
-    ).finally(() => {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-    });
+export const requestAccountInfo = requestAccountPage;
+export const getMe = requestAccountPage;
+
+export const updateProfileApi = async (data) => {
+  const response = await axios.put(
+    `${API_URL}/auth/profile`,
+    data,
+    authHeader()
+  );
+
+  const user =
+    response?.data?.user || response?.data?.data?.user || null;
+
+  if (user) {
+    localStorage.setItem('user', JSON.stringify(user));
+    window.dispatchEvent(new Event('authChanged'));
+  }
+
+  return response;
 };
 
-// Alias giữ tương thích: Header.jsx import requestLogout
-export const requestLogout = logoutApi;
+export const submitUpdateRequest = (data) =>
+  updateProfileApi(data).then(getData).catch(throwApiError);
 
-export const updateProfileApi = (data) => {
-    return axios.put(`${API_URL}/auth/profile`, data, authHeader());
-};
+export const updateProfile = submitUpdateRequest;
 
-export const changePasswordApi = (data) => {
-    return axios.put(`${API_URL}/auth/change-password`, data, authHeader());
-};
+/* ========================= ĐỔI MẬT KHẨU ========================= */
+
+export const changePasswordApi = (data) =>
+  axios.put(
+    `${API_URL}/auth/change-password`,
+    data,
+    authHeader()
+  );
+
+export const submitChangePassword = (
+  oldPwd,
+  newPwd,
+  confirmPwd
+) =>
+  changePasswordApi({
+    current_password: oldPwd,
+    old_password: oldPwd,
+    password: newPwd,
+    new_password: newPwd,
+    password_confirmation: confirmPwd,
+    confirm_password: confirmPwd,
+  })
+    .then(getData)
+    .catch(throwApiError);
+
+export const changePassword = ({
+  current_password,
+  oldPwd,
+  old_password,
+  password,
+  newPwd,
+  new_password,
+  password_confirmation,
+  confirmPwd,
+  confirm_password,
+}) =>
+  submitChangePassword(
+    current_password || oldPwd || old_password,
+    password || newPwd || new_password,
+    password_confirmation || confirmPwd || confirm_password
+  );
+
+/* ========================= AVATAR ========================= */
 
 export const uploadAvatarApi = (formData) => {
-    const token = getToken();
+  const token = getToken();
 
-    return axios.post(`${API_URL}/auth/upload-avatar`, formData, {
-        headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-            'Content-Type': 'multipart/form-data',
-        },
-    });
+  if (!token) {
+    return Promise.reject(new Error('Chưa có token đăng nhập'));
+  }
+
+  return axios.post(
+    `${API_URL}/auth/upload-avatar`,
+    formData,
+    {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
 };
 
-// Boundary XemDonHang: 2. getOrderList(userId)
-export const getOrdersApi = () => {
-    return axios.get(`${API_URL}/orders`, authHeader());
+/* ========================= ĐƠN HÀNG ========================= */
+
+export const getOrdersApi = () =>
+  axios.get(`${API_URL}/orders`, authHeader());
+
+export const getOrderDetailApi = (orderId) =>
+  axios.get(`${API_URL}/orders/${orderId}`, authHeader());
+
+export const checkOrderStatusApi = (orderId) =>
+  axios.get(
+    `${API_URL}/orders/${orderId}/check-status`,
+    authHeader()
+  );
+
+export const cancelActionApi = (orderId) =>
+  axios.post(
+    `${API_URL}/orders/${orderId}/cancel-action`,
+    {},
+    authHeader()
+  );
+
+export const submitCancelOrderApi = (orderId, reason) =>
+  axios.patch(
+    `${API_URL}/orders/${orderId}/submit-cancel`,
+    { reason },
+    authHeader()
+  );
+
+/* ========================= VOUCHER ========================= */
+
+export const getVouchersApi = () =>
+  axios.get(`${API_URL}/vouchers`);
+
+export const getMyVouchersApi = () =>
+  axios.get(`${API_URL}/my-vouchers`, authHeader());
+
+export const requestDiscountCodes = getMyVouchersApi;
+
+export const applyDiscountCode = (discountCode) =>
+  axios.post(
+    `${API_URL}/cart/apply-voucher`,
+    {
+      code: discountCode,
+      discountCode,
+    },
+    authHeader()
+  );
+
+/* ========================= ĐĂNG XUẤT ========================= */
+
+export const logoutApi = async () => {
+  try {
+    if (getToken()) {
+      await axios.post(
+        `${API_URL}/auth/logout`,
+        {},
+        authHeader()
+      );
+    }
+  } finally {
+    clearAuthData();
+  }
+
+  return true;
 };
 
-// Boundary XemDonHang: 9. getOrderDetail(orderId)
-export const getOrderDetailApi = (orderId) => {
-    return axios.get(`${API_URL}/orders/${orderId}`, authHeader());
-};
+export const requestLogout = logoutApi;
+export const logout = logoutApi;
 
-// Boundary HuyDonHang: 9. checkOrderStatus(orderId)
-export const checkOrderStatusApi = (orderId) => {
-    return axios.get(`${API_URL}/orders/${orderId}/check-status`, authHeader());
-};
-
-// Boundary HuyDonHang: 17. cancelAction()
-export const cancelActionApi = (orderId) => {
-    return axios.post(`${API_URL}/orders/${orderId}/cancel-action`, {}, authHeader());
-};
-
-// Boundary HuyDonHang: 20. submitCancelOrder(orderId, reason)
-export const submitCancelOrderApi = (orderId, reason) => {
-    return axios.patch(`${API_URL}/orders/${orderId}/submit-cancel`, { reason }, authHeader());
-};
+export default api;

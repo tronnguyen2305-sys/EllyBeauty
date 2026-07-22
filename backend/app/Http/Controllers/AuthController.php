@@ -7,191 +7,185 @@ use App\Models\Address;
 use App\Models\User;
 use App\Models\UserProfile;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Laravel\Socialite\Facades\Socialite;
+use RuntimeException;
+use Throwable;
 
-/**
- * ::C_DangKy / ::C_DangNhap / ::C_DoiMatKhau / ::C_CapNhat / ::C_DangXuat (Controller)
- *
- * Gộp chung các Controller trong sơ đồ tuần tự Đăng ký, Đăng nhập,
- * Đổi mật khẩu, Cập nhật tài khoản, Đăng xuất vào MỘT file Controller
- * (không tách riêng từng file theo sơ đồ). Tên phương thức được đặt
- * khớp 100% với tên bước gọi trong các sơ đồ tuần tự tương ứng.
- * Boundary (View) tương ứng ở phía React: Register.jsx, Login.jsx,
- * Profile.jsx. Entity tương ứng: App\Models\User (::E_TaiKhoan).
- */
 class AuthController extends Controller
 {
-    // ==================================================================
-    // ::C_DangKy — Sơ đồ "Đăng ký" (Trường hợp 1: Email và Mật khẩu)
-    // ==================================================================
+    /* ================================================================
+     * ALIASES GIỮ TƯƠNG THÍCH VỚI ROUTE HIỆN TẠI
+     * ================================================================ */
 
-    /** Bước 4: submitRegistration(email, password, confirmPassword) */
+    public function register(Request $request): JsonResponse
+    {
+        return $this->submitRegistration($request);
+    }
+
+    public function login(Request $request): JsonResponse
+    {
+        return $this->submitLogin($request);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        return $this->requestLogout($request);
+    }
+
+    public function updateProfile(Request $request): JsonResponse
+    {
+        return $this->submitUpdateRequest($request);
+    }
+
+    public function changePassword(Request $request): JsonResponse
+    {
+        return $this->submitChangePassword($request);
+    }
+
+    /* ================================================================
+     * ĐĂNG KÝ EMAIL/MẬT KHẨU
+     * ================================================================ */
+
     public function submitRegistration(Request $request): JsonResponse
     {
-        $email = $request->input('email');
-        $password = $request->input('password');
-        $confirmPassword = $request->input('password_confirmation');
-        $name = $request->input('name');
+        $email = trim((string) $request->input('email'));
+        $password = (string) $request->input('password');
+        $confirmPassword = (string) $request->input(
+            'confirmPassword',
+            $request->input('password_confirmation')
+        );
+        $name = trim((string) $request->input('name'));
 
-        // Bước 5: validateNotEmpty(email, password, confirmPassword)
         if (!$this->validateNotEmpty([$email, $password, $confirmPassword])) {
-            // Bước 6: Lỗi "Vui lòng điền đầy đủ thông tin"
             return response()->json([
                 'success' => false,
                 'message' => 'Vui lòng điền đầy đủ thông tin',
             ], 422);
         }
 
-        // Bước 8: validateEmailFormat(email)
         if (!$this->validateEmailFormat($email)) {
-            // Bước 9: Lỗi "Email không đúng định dạng"
             return response()->json([
                 'success' => false,
                 'message' => 'Email không đúng định dạng',
             ], 422);
         }
 
-        // Bước 11: validatePasswordStrength(password)
         if (!$this->validatePasswordStrength($password)) {
-            // Bước 12: Lỗi "Mật khẩu chưa đủ mạnh"
             return response()->json([
                 'success' => false,
-                'message' => 'Mật khẩu chưa đủ mạnh',
+                'message' => 'Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt',
             ], 422);
         }
 
-        // Bước 14: validatePasswordMatch(password, confirmPassword)
         if (!$this->validatePasswordMatch($password, $confirmPassword)) {
-            // Bước 15: Lỗi "Mật khẩu xác nhận không khớp"
             return response()->json([
                 'success' => false,
                 'message' => 'Mật khẩu xác nhận không khớp',
             ], 422);
         }
 
-        // Bước 17: checkEmailExists(email) -> ::E_TaiKhoan
         if (User::checkEmailExists($email)) {
-            // Bước 19: Lỗi "Email đã được sử dụng"
             return response()->json([
                 'success' => false,
                 'message' => 'Email đã được sử dụng',
             ], 422);
         }
 
-        // Bước 21: encryptPassword(password)
-        $hashedPassword = $this->encryptPassword($password);
-
-        // Bước 22: createUser(email, hashedPassword) -> ::E_TaiKhoan
-        $user = User::createUser($email, $hashedPassword, [
-            'name' => $name ?: explode('@', $email)[0],
-        ]);
-
-        $token = $user->createSession();
-
         try {
-            Mail::to($user->email)->send(new WelcomeMail($user));
-        } catch (\Exception $e) {
-            Log::error('MAIL ERROR: ' . $e->getMessage());
-        }
+            $user = DB::transaction(function () use ($email, $password, $name): User {
+                $hashedPassword = $this->encryptPassword($password);
 
-        // Bước 25: Thông báo "Đăng ký thành công"
-        return response()->json([
-            'success' => true,
-            'message' => 'Đăng ký thành công! Vui lòng kiểm tra email.',
+                // Giữ đúng helper đang có trong User của dự án.
+                $user = User::createUser($email, $hashedPassword, [
+                    'name' => $name !== '' ? $name : Str::before($email, '@'),
+                ]);
 
-            'token' => $token,
-            'access_token' => $token,
-            'token_type' => 'Bearer',
+                if (Schema::hasColumn('users', 'role_id') && empty($user->role_id)) {
+                    $user->role_id = 2;
+                }
 
-            'data' => [
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'role_id' => $user->role_id,
-                    'is_active' => $user->is_active,
-                    'avatar' => $user->avatar,
-                ],
+                if (Schema::hasColumn('users', 'is_active')) {
+                    $user->is_active = true;
+                }
+
+                $user->save();
+
+                return $user;
+            });
+
+            $token = $this->issueToken($user);
+            Auth::login($user);
+
+            try {
+                Mail::to($user->email)->send(new WelcomeMail($user));
+            } catch (Throwable $mailError) {
+                Log::warning('WELCOME MAIL ERROR: ' . $mailError->getMessage());
+            }
+
+            $userData = $this->serializeUser($user);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Đăng ký thành công',
                 'token' => $token,
                 'access_token' => $token,
                 'token_type' => 'Bearer',
-            ],
-        ], 201);
-    }
+                'user' => $userData,
+                'data' => [
+                    'user' => $userData,
+                    'token' => $token,
+                    'access_token' => $token,
+                    'token_type' => 'Bearer',
+                ],
+            ], 201);
+        } catch (Throwable $error) {
+            Log::error('REGISTER ERROR', [
+                'message' => $error->getMessage(),
+                'trace' => $error->getTraceAsString(),
+            ]);
 
-    /** Bước 5: validateNotEmpty(email, password, confirmPassword) (self-call) */
-    private function validateNotEmpty(array $fields): bool
-    {
-        foreach ($fields as $field) {
-            if ($field === null || $field === '') {
-                return false;
-            }
+            return response()->json([
+                'success' => false,
+                'message' => 'Không thể đăng ký tài khoản lúc này',
+                'error' => config('app.debug') ? $error->getMessage() : null,
+            ], 500);
         }
-        return true;
     }
 
-    /** Bước 8: validateEmailFormat(email) (self-call) */
-    private function validateEmailFormat(string $email): bool
-    {
-        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
-    }
+    /* ================================================================
+     * ĐĂNG NHẬP EMAIL/MẬT KHẨU
+     * ================================================================ */
 
-    /** Bước 11: validatePasswordStrength(password) (self-call) */
-    private function validatePasswordStrength(string $password): bool
-    {
-        return strlen($password) >= 8
-            && preg_match('/[A-Z]/', $password)
-            && preg_match('/[a-z]/', $password)
-            && preg_match('/[0-9]/', $password)
-            && preg_match('/[\W_]/', $password);
-    }
-
-    /** Bước 14: validatePasswordMatch(password, confirmPassword) (self-call) */
-    private function validatePasswordMatch(string $password, ?string $confirmPassword): bool
-    {
-        return $password === $confirmPassword;
-    }
-
-    /** Bước 21: encryptPassword(password) (self-call) */
-    private function encryptPassword(string $password): string
-    {
-        return User::encryptPassword($password);
-    }
-
-    // ==================================================================
-    // ::C_DangNhap — Sơ đồ "Đăng nhập" (Trường hợp 1: Email và Mật khẩu)
-    // ==================================================================
-
-    /** Bước 5: submitLogin(email, password) */
     public function submitLogin(Request $request): JsonResponse
     {
-        $email = $request->input('email');
-        $password = $request->input('password');
+        $email = trim((string) $request->input('email'));
+        $password = (string) $request->input('password');
 
-        // Bước 6: validateNotEmpty(email, password)
         if (!$this->validateNotEmpty([$email, $password])) {
-            // Bước 7: Lỗi "Vui lòng điền đầy đủ thông tin"
             return response()->json([
                 'success' => false,
                 'message' => 'Vui lòng điền đầy đủ thông tin',
             ], 422);
         }
 
-        // Bước 9: validateEmailFormat(email)
         if (!$this->validateEmailFormat($email)) {
-            // Bước 10: Lỗi "Email không đúng định dạng"
             return response()->json([
                 'success' => false,
                 'message' => 'Email không đúng định dạng',
             ], 422);
         }
 
-        // Bước 12: findUserByEmail(email) -> ::E_TaiKhoan
         $user = User::findUserByEmail($email);
 
-        // Bước 13/14: return false -> Lỗi "Tài khoản không tồn tại"
         if (!$user) {
             return response()->json([
                 'success' => false,
@@ -199,349 +193,377 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Bước 16: verifyPassword(password, hashedPassword) -> ::E_TaiKhoan (self-call của Entity)
-        if (!$user->verifyPassword($password)) {
-            // Bước 17/18: return false -> Lỗi "Mật khẩu không chính xác"
+        if (!$this->verifyUserPassword($user, $password)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Mật khẩu không chính xác',
             ], 401);
         }
 
-        if (!$user->isActive()) {
+        if (!$this->isUserActive($user)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Tài khoản này đã bị vô hiệu hóa',
             ], 403);
         }
 
-        $token = $user->createSession();
+        try {
+            $token = $this->issueToken($user);
+            Auth::login($user);
+            $userData = $this->serializeUser($user);
 
-        $user->load(['profile', 'addresses']);
-
-        $defaultAddress = $user->addresses->where('is_default', 1)->first()
-            ?? $user->addresses->first();
-
-        $avatar = $user->profile?->avatar_url ?: $user->avatar;
-
-        // Bước 22: Thông báo "Đăng nhập thành công"
-        return response()->json([
-            'success' => true,
-            'message' => 'Đăng nhập thành công',
-
-            'token' => $token,
-            'access_token' => $token,
-            'token_type' => 'Bearer',
-
-            'data' => [
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->profile?->full_name ?: $user->name,
-                    'email' => $user->email,
-                    'role_id' => (int) $user->role_id,
-                    'is_active' => (bool) $user->is_active,
-
-                    'avatar' => $avatar,
-                    'full_name' => $user->profile?->full_name,
-                    'phone' => $user->profile?->phone,
-                    'gender' => $user->profile?->gender,
-                    'birth_date' => $user->profile?->birth_date,
-
-                    'address' => $defaultAddress?->address_line,
-                    'receiver_name' => $defaultAddress?->receiver_name,
-                ],
+            return response()->json([
+                'success' => true,
+                'message' => 'Đăng nhập thành công',
                 'token' => $token,
                 'access_token' => $token,
                 'token_type' => 'Bearer',
-            ],
-        ], 200);
+                'user' => $userData,
+                'data' => [
+                    'user' => $userData,
+                    'token' => $token,
+                    'access_token' => $token,
+                    'token_type' => 'Bearer',
+                ],
+            ]);
+        } catch (Throwable $error) {
+            Log::error('LOGIN ERROR', [
+                'message' => $error->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Không thể tạo phiên đăng nhập',
+                'error' => config('app.debug') ? $error->getMessage() : null,
+            ], 500);
+        }
     }
 
-    /** ::C_CapNhat — Bước 2: requestAccountPage() (đồng thời phục vụ /auth/me) */
-    public function requestAccountPage(Request $request)
+    /* ================================================================
+     * GOOGLE / FACEBOOK OAUTH
+     * ================================================================ */
+
+    public function initiateOAuthRegistration(string $provider): RedirectResponse|JsonResponse
+    {
+        return $this->initiateOAuthLogin($provider);
+    }
+
+    public function initiateOAuthLogin(string $provider): RedirectResponse|JsonResponse
+    {
+        $provider = $this->normalizeProvider($provider);
+
+        if ($provider === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nhà cung cấp đăng nhập không hợp lệ',
+            ], 422);
+        }
+
+        $configError = $this->validateOAuthConfiguration($provider);
+        if ($configError !== null) {
+            return $configError;
+        }
+
+        try {
+            $socialite = Socialite::driver($provider)->stateless();
+
+            // App Facebook của dự án chỉ yêu cầu public_profile.
+            if ($provider === 'facebook') {
+                $socialite->setScopes(['public_profile']);
+            }
+
+            return $socialite->redirect();
+        } catch (Throwable $error) {
+            Log::error('OAUTH REDIRECT ERROR', [
+                'provider' => $provider,
+                'message' => $error->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Không thể chuyển đến trang đăng nhập ' . ucfirst($provider),
+                'error' => config('app.debug') ? $error->getMessage() : null,
+            ], 500);
+        }
+    }
+
+    public function handleAuthCallback(Request $request, string $provider): RedirectResponse|JsonResponse
+    {
+        $provider = $this->normalizeProvider($provider);
+
+        if ($provider === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nhà cung cấp đăng nhập không hợp lệ',
+            ], 422);
+        }
+
+        $configError = $this->validateOAuthConfiguration($provider);
+        if ($configError !== null) {
+            return $configError;
+        }
+
+        if ($request->filled('error')) {
+            return $this->redirectOAuthError(
+                'Bạn đã hủy hoặc từ chối quyền đăng nhập ' . ucfirst($provider)
+            );
+        }
+
+        try {
+            $socialUser = Socialite::driver($provider)
+                ->stateless()
+                ->user();
+
+            $providerId = trim((string) $socialUser->getId());
+            $name = trim((string) ($socialUser->getName() ?: $socialUser->getNickname()));
+            $email = trim((string) $socialUser->getEmail());
+            $avatar = $socialUser->getAvatar();
+
+            if ($providerId === '') {
+                throw new RuntimeException('Nhà cung cấp không trả về mã tài khoản');
+            }
+
+            // Facebook có thể không trả email khi app chưa được cấp quyền email.
+            if ($email === '' && $provider === 'facebook') {
+                $email = $providerId . '@facebook.com';
+            }
+
+            if ($email === '') {
+                throw new RuntimeException(
+                    'Không lấy được email từ tài khoản ' . ucfirst($provider)
+                );
+            }
+
+            $user = DB::transaction(function () use (
+                $provider,
+                $providerId,
+                $name,
+                $email,
+                $avatar
+            ): User {
+                $providerColumn = $provider . '_id';
+                $user = null;
+
+                if (Schema::hasColumn('users', $providerColumn)) {
+                    $user = User::where($providerColumn, $providerId)->first();
+                }
+
+                if (!$user) {
+                    $user = User::where('email', $email)->first();
+                }
+
+                if (!$user) {
+                    $user = new User();
+                    $user->name = $name !== '' ? $name : Str::before($email, '@');
+                    $user->email = $email;
+                    $user->password = Hash::make(Str::random(48));
+
+                    if (Schema::hasColumn('users', 'role_id')) {
+                        $user->role_id = 2;
+                    }
+                } elseif (!$user->name && $name !== '') {
+                    $user->name = $name;
+                }
+
+                if (Schema::hasColumn('users', $providerColumn)) {
+                    $user->{$providerColumn} = $providerId;
+                }
+
+                if (Schema::hasColumn('users', 'avatar') && $avatar) {
+                    $user->avatar = $avatar;
+                }
+
+                if (Schema::hasColumn('users', 'is_active')) {
+                    $user->is_active = true;
+                }
+
+                $user->save();
+
+                $this->syncSocialProfile($user, $name, $avatar);
+
+                return $user;
+            });
+
+            if (!$this->isUserActive($user)) {
+                return $this->redirectOAuthError('Tài khoản đã bị vô hiệu hóa');
+            }
+
+            $token = $this->issueToken($user);
+            Auth::login($user);
+
+            $frontendUrl = rtrim((string) config('app.frontend_url'), '/');
+            if ($frontendUrl === '') {
+                throw new RuntimeException('FRONTEND_URL chưa được cấu hình');
+            }
+
+            return redirect()->away(
+                $frontendUrl
+                . '/social-auth?token=' . rawurlencode($token)
+                . '&provider=' . rawurlencode($provider)
+            );
+        } catch (Throwable $error) {
+            Log::error('OAUTH CALLBACK ERROR', [
+                'provider' => $provider,
+                'message' => $error->getMessage(),
+                'trace' => $error->getTraceAsString(),
+            ]);
+
+            return $this->redirectOAuthError(
+                config('app.debug')
+                    ? $error->getMessage()
+                    : 'Không thể xác thực bằng ' . ucfirst($provider)
+            );
+        }
+    }
+
+    /* ================================================================
+     * THÔNG TIN TÀI KHOẢN
+     * ================================================================ */
+
+    public function requestAccountPage(Request $request): JsonResponse
     {
         $user = $request->user();
 
-        if (!$user) {
+        if (!$user instanceof User) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthenticated',
             ], 401);
         }
 
-        // Bước 3: getUserInfo(userId) -> ::E_TaiKhoan
-        $user = User::getUserInfo($user->id);
+        $userData = $this->serializeUser($user);
 
-        $defaultAddress = $user->addresses->where('is_default', 1)->first()
-            ?? $user->addresses->first();
-
-        // Bước 6: Hiển thị thông tin tài khoản đã lưu
         return response()->json([
             'success' => true,
+            'user' => $userData,
             'data' => [
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'avatar' => $user->profile?->avatar_url ?: $user->avatar,
-                    'full_name' => $user->profile?->full_name,
-                    'phone' => $user->profile?->phone,
-                    'gender' => $user->profile?->gender,
-                    'birth_date' => $user->profile?->birth_date,
-                    'role_id' => (int) $user->role_id,
-                    'is_active' => (bool) $user->is_active,
-                    'address' => $defaultAddress?->address_line,
-                    'receiver_name' => $defaultAddress?->receiver_name,
-                ],
+                'user' => $userData,
             ],
         ]);
     }
 
-    // ==================================================================
-    // ::C_DangXuat — Sơ đồ "Đăng xuất"
-    // ==================================================================
-
-    /** Bước 4: requestLogout() */
-    public function requestLogout(Request $request): JsonResponse
+    public function submitUpdateRequest(Request $request): JsonResponse
     {
         $user = $request->user();
 
-        // Bước 5: deleteSession(sessionId) -> ::E_TaiKhoan
-        $user->deleteSession();
+        if (!$user instanceof User) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated',
+            ], 401);
+        }
 
-        // Bước 9: Thông báo "Đã đăng xuất"
-        return response()->json([
-            'success' => true,
-            'message' => 'Đã đăng xuất',
-        ]);
-    }
-
-    public function refreshToken(Request $request): JsonResponse
-    {
-        $user = $request->user();
-
-        $user->clearToken();
-        $token = $user->createSession();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Làm mới token thành công',
-            'data' => [
-                'access_token' => $token,
-                'token_type' => 'Bearer',
-            ],
-        ]);
-    }
-
-    // ==================================================================
-    // ::C_CapNhat — Sơ đồ "Cập nhật tài khoản"
-    // ==================================================================
-
-    /** Bước 8: submitUpdateRequest(newInfo) */
-    public function submitUpdateRequest(Request $request)
-    {
-        $user = $request->user();
+        $name = trim((string) $request->input('name'));
+        $email = trim((string) $request->input('email'));
         $newInfo = $request->all();
 
-        // Bước 9: validateNotEmpty(newInfo) (self-call)
-        if (!$this->validateNotEmpty([$request->name, $request->email])) {
-            // Bước 10: Thông báo lỗi "Vui lòng điền đầy đủ thông tin"
+        if (!$this->validateNotEmpty([$name, $email])) {
             return response()->json([
                 'success' => false,
                 'message' => 'Vui lòng điền đầy đủ thông tin',
             ], 422);
         }
 
-        // Bước 12: validateInfoFormat(newInfo) (self-call)
         if (!$this->validateInfoFormat($newInfo)) {
-            // Bước 13: Thông báo lỗi "Thông tin không hợp lệ"
             return response()->json([
                 'success' => false,
                 'message' => 'Thông tin không hợp lệ',
             ], 422);
         }
 
-        // Bước 15: checkEmailExists(newEmail, userId) -> ::E_TaiKhoan
-        if (User::checkEmailExists($request->email, $user->id)) {
-            // Bước 17: Thông báo lỗi "Email đã được sử dụng"
+        if (User::checkEmailExists($email, $user->id)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Email đã được sử dụng',
             ], 422);
         }
 
-        // Bước 20: updateUserInfo(userId, newInfo) -> ::E_TaiKhoan
-        $user->updateUserInfo([
-            'name' => $request->name,
-            'email' => $request->email,
-        ]);
+        try {
+            DB::transaction(function () use ($request, $user, $name, $email): void {
+                $user->updateUserInfo([
+                    'name' => $name,
+                    'email' => $email,
+                ]);
 
-        $profileData = [
-            'full_name' => $request->full_name ?? $request->name,
-            'phone' => $request->phone,
-            'gender' => $request->gender,
-            'birth_date' => $request->birth_date,
-        ];
+                $profileData = [
+                    'full_name' => $request->input('full_name', $name),
+                    'phone' => $request->input('phone'),
+                    'gender' => $request->input('gender'),
+                    'birth_date' => $request->input('birth_date'),
+                ];
 
-        if ($request->has('avatar') && !empty($request->avatar)) {
-            $profileData['avatar_url'] = $request->avatar;
-            $profileData['avatar_custom'] = true;
-        }
+                if ($request->filled('avatar')) {
+                    $profileData['avatar_url'] = $request->input('avatar');
+                    $profileData['avatar_custom'] = true;
+                }
 
-        UserProfile::updateOrCreate(
-            ['user_id' => $user->id],
-            $profileData
-        );
+                UserProfile::updateOrCreate(
+                    ['user_id' => $user->id],
+                    $profileData
+                );
 
-        Address::updateOrCreate(
-            [
-                'user_id' => $user->id,
-                'is_default' => 1,
-            ],
-            [
-                'receiver_name' => $request->receiver_name ?? $request->name,
-                'phone' => $request->phone,
-                'address_line' => $request->address,
-                'is_default' => 1,
-            ]
-        );
+                if ($request->filled('address')) {
+                    Address::updateOrCreate(
+                        [
+                            'user_id' => $user->id,
+                            'is_default' => 1,
+                        ],
+                        [
+                            'receiver_name' => $request->input('receiver_name', $name),
+                            'phone' => $request->input('phone'),
+                            'address_line' => $request->input('address'),
+                            'is_default' => 1,
+                        ]
+                    );
+                }
+            });
 
-        $user->load(['profile', 'addresses']);
+            $user->refresh();
+            $userData = $this->serializeUser($user);
 
-        $defaultAddress = $user->addresses->where('is_default', 1)->first()
-            ?? $user->addresses->first();
-
-        // Bước 22: Thông báo "Cập nhật thành công"
-        return response()->json([
-            'success' => true,
-            'message' => 'Cập nhật thành công',
-            'data' => [
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'avatar' => $user->profile?->avatar_url ?: $user->avatar,
-                    'full_name' => $user->profile?->full_name,
-                    'phone' => $user->profile?->phone,
-                    'gender' => $user->profile?->gender,
-                    'birth_date' => $user->profile?->birth_date,
-
-                    'address' => $defaultAddress?->address_line,
-                    'receiver_name' => $defaultAddress?->receiver_name,
+            return response()->json([
+                'success' => true,
+                'message' => 'Cập nhật thành công',
+                'user' => $userData,
+                'data' => [
+                    'user' => $userData,
                 ],
-            ],
-        ]);
-    }
+            ]);
+        } catch (Throwable $error) {
+            Log::error('UPDATE PROFILE ERROR', [
+                'user_id' => $user->id,
+                'message' => $error->getMessage(),
+            ]);
 
-    /** Bước 12: validateInfoFormat(newInfo) (self-call) */
-    private function validateInfoFormat(array $newInfo): bool
-    {
-        if (!empty($newInfo['email']) && !$this->validateEmailFormat($newInfo['email'])) {
-            return false;
-        }
-        if (!empty($newInfo['phone']) && !preg_match('/^[0-9+\s()-]{8,20}$/', $newInfo['phone'])) {
-            return false;
-        }
-        if (!empty($newInfo['gender']) && !in_array($newInfo['gender'], ['male', 'female', 'other'], true)) {
-            return false;
-        }
-        if (!empty($newInfo['birth_date']) && strtotime($newInfo['birth_date']) === false) {
-            return false;
-        }
-        return true;
-    }
-
-    // ==================================================================
-    // ::C_DoiMatKhau — Sơ đồ "Đổi mật khẩu"
-    // ==================================================================
-
-    /** Bước 5: submitChangePassword(oldPwd, newPwd, confirmPwd) */
-    public function submitChangePassword(Request $request)
-    {
-        $user = $request->user();
-        $oldPwd = $request->input('current_password');
-        $newPwd = $request->input('password');
-        $confirmPwd = $request->input('password_confirmation');
-
-        // Bước 6: validateNotEmpty(oldPwd, newPwd, confirmPwd) (self-call)
-        if (!$this->validateNotEmpty([$oldPwd, $newPwd, $confirmPwd])) {
-            // Bước 7: Thông báo lỗi "Vui lòng điền đầy đủ thông tin"
             return response()->json([
                 'success' => false,
-                'message' => 'Vui lòng điền đầy đủ thông tin',
-            ], 422);
+                'message' => 'Không thể cập nhật tài khoản',
+                'error' => config('app.debug') ? $error->getMessage() : null,
+            ], 500);
         }
-
-        // Bước 9: validatePasswordMatch(newPwd, confirmPwd) (self-call)
-        if (!$this->validatePasswordMatch($newPwd, $confirmPwd)) {
-            // Bước 10: Thông báo lỗi "Xác nhận mật khẩu không khớp"
-            return response()->json([
-                'success' => false,
-                'message' => 'Xác nhận mật khẩu không khớp',
-            ], 422);
-        }
-
-        // Bước 12: verifyOldPassword(username, oldPwd) -> ::E_TaiKhoan
-        if (!$user->verifyOldPassword($oldPwd)) {
-            // Bước 14: Thông báo lỗi "Mật khẩu cũ không chính xác"
-            return response()->json([
-                'success' => false,
-                'message' => 'Mật khẩu cũ không chính xác',
-            ], 400);
-        }
-
-        // Bước 16: validateNewPassword(newPwd) (self-call)
-        if (!$this->validateNewPassword($newPwd)) {
-            // Bước 17: Thông báo lỗi "Mật khẩu mới không hợp lệ"
-            return response()->json([
-                'success' => false,
-                'message' => 'Mật khẩu mới không hợp lệ',
-            ], 422);
-        }
-
-        // Bước 19: updatePassword(username, newPwd) -> ::E_TaiKhoan
-        $user->updatePassword($newPwd);
-
-        // Bước 23: invalidateAllSessions(username) -> ::E_TaiKhoan
-        $user->invalidateAllSessions();
-
-        // Bước 21/25: Thông báo "Thay đổi thành công" + Hủy session
-        return response()->json([
-            'success' => true,
-            'message' => 'Đổi mật khẩu thành công',
-        ]);
     }
 
-    /** Bước 16: validateNewPassword(newPwd) (self-call) */
-    private function validateNewPassword(string $newPwd): bool
-    {
-        return $this->validatePasswordStrength($newPwd);
-    }
-
-    public function uploadAvatar(Request $request)
+    public function uploadAvatar(Request $request): JsonResponse
     {
         $request->validate([
-            'avatar' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048'
+            'avatar' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
         $user = $request->user();
 
-        if (!$user) {
+        if (!$user instanceof User) {
             return response()->json([
                 'success' => false,
-                'message' => 'User not authenticated'
+                'message' => 'User not authenticated',
             ], 401);
         }
 
         $path = $request->file('avatar')->store('avatars', 'public');
         $avatarUrl = asset('storage/' . $path);
 
-        $profile = UserProfile::firstOrNew([
-            'user_id' => $user->id
-        ]);
-
+        $profile = UserProfile::firstOrNew(['user_id' => $user->id]);
         $profile->avatar_url = $avatarUrl;
-        $profile->avatar_custom = 1;
+        $profile->avatar_custom = true;
 
         if (!$profile->full_name) {
             $profile->full_name = $user->name;
@@ -552,7 +574,362 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'avatar_url' => $avatarUrl,
-            'avatar_custom' => $profile->avatar_custom,
+            'avatar_custom' => (bool) $profile->avatar_custom,
         ]);
+    }
+
+    /* ================================================================
+     * ĐỔI MẬT KHẨU / TOKEN / ĐĂNG XUẤT
+     * ================================================================ */
+
+    public function submitChangePassword(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (!$user instanceof User) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated',
+            ], 401);
+        }
+
+        $oldPwd = (string) $request->input(
+            'current_password',
+            $request->input('old_password')
+        );
+        $newPwd = (string) $request->input(
+            'password',
+            $request->input('new_password')
+        );
+        $confirmPwd = (string) $request->input(
+            'password_confirmation',
+            $request->input('confirm_password')
+        );
+
+        if (!$this->validateNotEmpty([$oldPwd, $newPwd, $confirmPwd])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng điền đầy đủ thông tin',
+            ], 422);
+        }
+
+        if (!$this->validatePasswordMatch($newPwd, $confirmPwd)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Xác nhận mật khẩu không khớp',
+            ], 422);
+        }
+
+        if (!$this->verifyUserPassword($user, $oldPwd)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mật khẩu cũ không chính xác',
+            ], 400);
+        }
+
+        if (!$this->validateNewPassword($newPwd)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mật khẩu mới không hợp lệ',
+            ], 422);
+        }
+
+        if (method_exists($user, 'updatePassword')) {
+            $user->updatePassword($newPwd);
+        } else {
+            $user->password = Hash::make($newPwd);
+            $user->save();
+        }
+
+        if (method_exists($user, 'invalidateAllSessions')) {
+            $user->invalidateAllSessions();
+        } else {
+            $this->revokeToken($user);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đổi mật khẩu thành công',
+            'requires_relogin' => true,
+        ]);
+    }
+
+    public function requestLogout(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user instanceof User) {
+            $this->revokeToken($user);
+        }
+
+        Auth::logout();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã đăng xuất',
+        ]);
+    }
+
+    public function refreshToken(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (!$user instanceof User) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated',
+            ], 401);
+        }
+
+        $token = $this->issueToken($user);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Làm mới token thành công',
+            'token' => $token,
+            'access_token' => $token,
+            'token_type' => 'Bearer',
+            'data' => [
+                'access_token' => $token,
+                'token_type' => 'Bearer',
+            ],
+        ]);
+    }
+
+    /* ================================================================
+     * PRIVATE HELPERS
+     * ================================================================ */
+
+    private function normalizeProvider(string $provider): ?string
+    {
+        $provider = strtolower(trim($provider));
+
+        return in_array($provider, ['google', 'facebook'], true)
+            ? $provider
+            : null;
+    }
+
+    private function validateOAuthConfiguration(string $provider): ?JsonResponse
+    {
+        $config = (array) config('services.' . $provider, []);
+        $missing = [];
+
+        foreach (['client_id', 'client_secret', 'redirect'] as $key) {
+            if (trim((string) ($config[$key] ?? '')) === '') {
+                $missing[] = $key;
+            }
+        }
+
+        if ($missing === []) {
+            return null;
+        }
+
+        Log::error('OAUTH CONFIG MISSING', [
+            'provider' => $provider,
+            'missing' => $missing,
+        ]);
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Cấu hình ' . ucfirst($provider) . ' OAuth chưa đầy đủ',
+            'missing' => config('app.debug') ? $missing : null,
+        ], 500);
+    }
+
+    private function redirectOAuthError(string $message): RedirectResponse|JsonResponse
+    {
+        $frontendUrl = rtrim((string) config('app.frontend_url'), '/');
+
+        if ($frontendUrl === '') {
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+            ], 500);
+        }
+
+        return redirect()->away(
+            $frontendUrl . '/login?oauth_error=' . rawurlencode($message)
+        );
+    }
+
+    private function syncSocialProfile(User $user, ?string $fullName, ?string $avatar): void
+    {
+        try {
+            $profile = UserProfile::firstOrNew(['user_id' => $user->id]);
+
+            if (!$profile->full_name && $fullName) {
+                $profile->full_name = $fullName;
+            }
+
+            if (!$profile->avatar_custom && $avatar) {
+                $profile->avatar_url = $avatar;
+            }
+
+            if (!$profile->exists && !$profile->avatar_custom) {
+                $profile->avatar_custom = false;
+            }
+
+            $profile->save();
+        } catch (Throwable $error) {
+            // Không làm hỏng đăng nhập chỉ vì bảng profile có dữ liệu cũ khác cấu trúc.
+            Log::warning('SYNC SOCIAL PROFILE ERROR', [
+                'user_id' => $user->id,
+                'message' => $error->getMessage(),
+            ]);
+        }
+    }
+
+    private function issueToken(User $user): string
+    {
+        if (method_exists($user, 'clearToken')) {
+            $user->clearToken();
+        }
+
+        if (method_exists($user, 'generateToken')) {
+            return (string) $user->generateToken();
+        }
+
+        if (method_exists($user, 'createSession')) {
+            return (string) $user->createSession();
+        }
+
+        throw new RuntimeException(
+            'User model chưa có generateToken() hoặc createSession()'
+        );
+    }
+
+    private function revokeToken(User $user): void
+    {
+        if (method_exists($user, 'clearToken')) {
+            $user->clearToken();
+            return;
+        }
+
+        if (method_exists($user, 'deleteSession')) {
+            $user->deleteSession();
+            return;
+        }
+
+        if (Schema::hasColumn('users', 'api_token')) {
+            $user->api_token = null;
+            $user->save();
+        }
+    }
+
+    private function serializeUser(User $user): array
+    {
+        try {
+            $user->loadMissing(['profile', 'addresses']);
+        } catch (Throwable $error) {
+            Log::warning('LOAD USER RELATION ERROR', [
+                'user_id' => $user->id,
+                'message' => $error->getMessage(),
+            ]);
+        }
+
+        $profile = $user->relationLoaded('profile') ? $user->profile : null;
+        $addresses = $user->relationLoaded('addresses') ? $user->addresses : collect();
+        $defaultAddress = $addresses->where('is_default', 1)->first()
+            ?? $addresses->first();
+
+        return [
+            'id' => $user->id,
+            'name' => $profile?->full_name ?: $user->name,
+            'email' => $user->email,
+            'role_id' => (int) ($user->role_id ?? 2),
+            'is_active' => (bool) ($user->is_active ?? true),
+            'avatar' => $profile?->avatar_url ?: ($user->avatar ?? null),
+            'avatar_url' => $profile?->avatar_url ?: ($user->avatar ?? null),
+            'full_name' => $profile?->full_name,
+            'phone' => $profile?->phone,
+            'gender' => $profile?->gender,
+            'birth_date' => $profile?->birth_date,
+            'address' => $defaultAddress?->address_line,
+            'receiver_name' => $defaultAddress?->receiver_name,
+        ];
+    }
+
+    private function verifyUserPassword(User $user, string $password): bool
+    {
+        if (method_exists($user, 'verifyPassword')) {
+            return (bool) $user->verifyPassword($password);
+        }
+
+        return Hash::check($password, (string) $user->password);
+    }
+
+    private function isUserActive(User $user): bool
+    {
+        if (method_exists($user, 'isActive')) {
+            return (bool) $user->isActive();
+        }
+
+        return !Schema::hasColumn('users', 'is_active')
+            || (bool) $user->is_active;
+    }
+
+    private function validateNotEmpty(array $fields): bool
+    {
+        foreach ($fields as $field) {
+            if ($field === null || trim((string) $field) === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function validateEmailFormat(string $email): bool
+    {
+        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+    }
+
+    private function validatePasswordStrength(string $password): bool
+    {
+        return strlen($password) >= 8
+            && preg_match('/[A-Z]/', $password)
+            && preg_match('/[a-z]/', $password)
+            && preg_match('/[0-9]/', $password)
+            && preg_match('/[\W_]/', $password);
+    }
+
+    private function validatePasswordMatch(string $password, ?string $confirmPassword): bool
+    {
+        return hash_equals($password, (string) $confirmPassword);
+    }
+
+    private function encryptPassword(string $password): string
+    {
+        if (method_exists(User::class, 'encryptPassword')) {
+            return (string) User::encryptPassword($password);
+        }
+
+        return Hash::make($password);
+    }
+
+    private function validateInfoFormat(array $newInfo): bool
+    {
+        if (!empty($newInfo['email']) && !$this->validateEmailFormat((string) $newInfo['email'])) {
+            return false;
+        }
+
+        if (!empty($newInfo['phone']) && !preg_match('/^[0-9+\s()-]{8,20}$/', (string) $newInfo['phone'])) {
+            return false;
+        }
+
+        if (!empty($newInfo['gender']) && !in_array($newInfo['gender'], ['male', 'female', 'other'], true)) {
+            return false;
+        }
+
+        if (!empty($newInfo['birth_date']) && strtotime((string) $newInfo['birth_date']) === false) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function validateNewPassword(string $newPwd): bool
+    {
+        return $this->validatePasswordStrength($newPwd);
     }
 }

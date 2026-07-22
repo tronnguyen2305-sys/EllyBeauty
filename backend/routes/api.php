@@ -132,6 +132,16 @@ Route::post('/payments/bank/webhook', [CheckoutController::class, 'bankWebhook']
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login',    [AuthController::class, 'login']);
 
+// Google/Facebook: đăng nhập và đăng ký dùng chung callback.
+Route::get('/auth/{provider}/redirect', [AuthController::class, 'initiateOAuthLogin'])
+    ->where('provider', 'google|facebook');
+
+Route::get('/auth/{provider}/register', [AuthController::class, 'initiateOAuthRegistration'])
+    ->where('provider', 'google|facebook');
+
+Route::get('/auth/{provider}/callback', [AuthController::class, 'handleAuthCallback'])
+    ->where('provider', 'google|facebook');
+
 // ── Auth (protected) ──
 Route::prefix('auth')->middleware('auth.api')->group(function () {
     Route::post('/logout',         [AuthController::class, 'logout']);

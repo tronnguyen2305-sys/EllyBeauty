@@ -1,27 +1,24 @@
 <?php
 
 return [
-
-
-
-    'name' => env('APP_NAME', 'Laravel'),
-
+    'name' => env('APP_NAME', 'Elly Beauty'),
 
     'env' => env('APP_ENV', 'production'),
-
 
     'debug' => (bool) env('APP_DEBUG', false),
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // URL React dùng để nhận token sau khi Google/Facebook callback thành công.
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
     'timezone' => 'Asia/Ho_Chi_Minh',
 
-    'locale' => env('APP_LOCALE', 'en'),
+    'locale' => env('APP_LOCALE', 'vi'),
 
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
 
-    'faker_locale' => env('APP_FAKER_LOCALE', 'en_US'),
+    'faker_locale' => env('APP_FAKER_LOCALE', 'vi_VN'),
 
     'cipher' => 'AES-256-CBC',
 
@@ -37,5 +34,4 @@ return [
         'driver' => env('APP_MAINTENANCE_DRIVER', 'file'),
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
-
 ];
