@@ -355,7 +355,8 @@ class AuthController extends Controller
 
         $lockKey = 'oauth_callback_lock_' . $codeHash;
         $resultKey = 'oauth_callback_result_' . $codeHash;
-
+        $providerDataKey =
+            'oauth_provider_data_' . $codeHash;
         try {
             /*
          * Ngăn hai request callback dùng cùng một code.
@@ -367,7 +368,8 @@ class AuthController extends Controller
                     $provider,
                     $frontendUrl,
                     $codeHash,
-                    $resultKey
+                    $resultKey,
+                    $providerDataKey
                 ) {
                     /*
                  * Nếu callback này đã xử lý thành công,
@@ -398,22 +400,84 @@ class AuthController extends Controller
                  * Chỉ gọi user() đúng một lần.
                  * Socialite tự đọc code từ request callback.
                  */
-                    $socialUser = Socialite::driver($provider)
-                        ->stateless()
-                        ->user();
+                    /*
+ * Kiểm tra xem request trước đã đổi authorization code
+ * và lưu thông tin provider hay chưa.
+ */
+                    $providerData = Cache::get(
+                        $providerDataKey
+                    );
 
-                    $providerId = (string) $socialUser->getId();
-                    $name = trim(
+                    if (!is_array($providerData)) {
+                        /*
+     * Lệnh user() chỉ được gọi đúng một lần
+     * đối với authorization code mới.
+     */
+                        $socialUser = Socialite::driver($provider)
+                            ->stateless()
+                            ->user();
+
+                        $providerData = [
+                            'provider_id' => (string) $socialUser->getId(),
+
+                            'name' => trim(
+                                (string) (
+                                    $socialUser->getName()
+                                    ?: $socialUser->getNickname()
+                                    ?: 'Khách hàng'
+                                )
+                            ),
+
+                            'email' => trim(
+                                (string) $socialUser->getEmail()
+                            ),
+
+                            'avatar' => $socialUser->getAvatar(),
+                        ];
+
+                        /*
+     * Lưu ngay sau khi Facebook đổi code thành công.
+     * Nếu phần database hoặc tạo token lỗi phía sau,
+     * request tiếp theo vẫn dùng lại được dữ liệu này.
+     */
+                        Cache::put(
+                            $providerDataKey,
+                            $providerData,
+                            now()->addMinutes(10)
+                        );
+
+                        Log::info('OAUTH PROVIDER DATA CACHED', [
+                            'provider' => $provider,
+                            'code_hash' => $codeHash,
+                        ]);
+                    } else {
+                        Log::info('OAUTH PROVIDER DATA REUSED', [
+                            'provider' => $provider,
+                            'code_hash' => $codeHash,
+                        ]);
+                    }
+
+                    $providerId = trim(
                         (string) (
-                            $socialUser->getName()
-                            ?: $socialUser->getNickname()
-                            ?: 'Khách hàng'
+                            $providerData['provider_id'] ?? ''
                         )
                     );
-                    $email = trim(
-                        (string) $socialUser->getEmail()
+
+                    $name = trim(
+                        (string) (
+                            $providerData['name']
+                            ?? 'Khách hàng'
+                        )
                     );
-                    $avatar = $socialUser->getAvatar();
+
+                    $email = trim(
+                        (string) (
+                            $providerData['email'] ?? ''
+                        )
+                    );
+
+                    $avatar =
+                        $providerData['avatar'] ?? null;
 
                     /*
                  * Facebook có thể không trả email.
