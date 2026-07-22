@@ -1,32 +1,56 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import './Login.css';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useLanguage } from '../../context/LanguageContext';
 
+const API_BASE_URL = (
+    import.meta.env.VITE_API_URL ||
+    'https://ellybeauty-api.onrender.com/api'
+).replace(/\/+$/, '');
+
 function Login() {
     const { t } = useTranslation();
     const { language } = useLanguage();
     const l = t.login;
 
-    const [formData, setFormData] = useState({ email: '', password: '' });
+    const [formData, setFormData] = useState({
+        email: '',
+        password: '',
+    });
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
-    const handleChange = e => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
+    useEffect(() => {
+        const oauthError = new URLSearchParams(window.location.search).get(
+            'oauth_error'
+        );
+
+        if (oauthError) {
+            setError(oauthError);
+        }
+    }, []);
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+
+        setFormData((previousData) => ({
+            ...previousData,
+            [name]: value,
+        }));
     };
 
-    // ::B_DangNhap (Boundary/View) — Bước 5: submitLogin(email, password) -> ::C_DangNhap
-    const submitLogin = async e => {
+    // ::B_DangNhap (Boundary/View) — Bước 5:
+    // submitLogin(email, password) -> ::C_DangNhap
+    const submitLogin = async (e) => {
         e.preventDefault();
         setError('');
         setLoading(true);
 
         try {
             const response = await axios.post(
-                'https://ellybeauty-api.onrender.com/api/auth/login',
+                `${API_BASE_URL}/auth/login`,
                 formData,
                 {
                     headers: {
@@ -37,47 +61,41 @@ function Login() {
                 }
             );
 
-            console.log('LOGIN RESPONSE:', response.data);
+            if (!response.data?.success) {
+                throw new Error(
+                    response.data?.message || 'Đăng nhập thất bại'
+                );
+            }
 
-            if (response.data.success) {
-                localStorage.removeItem('token');
-                localStorage.removeItem('user');
+            const token =
+                response.data.token ||
+                response.data.access_token ||
+                response.data.data?.token ||
+                response.data.data?.access_token;
 
-                const token =
-                    response.data.token ||
-                    response.data.access_token ||
-                    response.data.data?.token ||
-                    response.data.data?.access_token;
+            const user =
+                response.data.user ||
+                response.data.data?.user;
 
-                const user =
-                    response.data.user ||
-                    response.data.data?.user;
+            if (!token) {
+                throw new Error('Backend không trả token');
+            }
 
-                console.log('TOKEN SAVE:', token);
-                console.log('USER SAVE:', user);
-                console.log('ROLE ID:', user?.role_id);
+            if (!user) {
+                throw new Error('Backend không trả thông tin người dùng');
+            }
 
-                if (!token) {
-                    throw new Error('Backend không trả token');
-                }
+            localStorage.setItem('token', token);
+            localStorage.setItem('user', JSON.stringify(user));
+            window.dispatchEvent(new Event('authChanged'));
 
-                if (!user) {
-                    throw new Error('Backend không trả user');
-                }
-
-                localStorage.setItem('token', token);
-                localStorage.setItem('user', JSON.stringify(user));
-
-                window.dispatchEvent(new Event('authChanged'));
-
-                if (Number(user.role_id) === 1) {
-                    window.location.replace('/admin');
-                } else {
-                    window.location.replace('/');
-                }
+            if (Number(user.role_id) === 1) {
+                window.location.replace('/admin');
+            } else {
+                window.location.replace('/');
             }
         } catch (err) {
-            console.log('LOGIN ERROR:', err.response?.data);
+            console.error('LOGIN ERROR:', err);
 
             setError(
                 err.response?.data?.message ||
@@ -89,13 +107,29 @@ function Login() {
         }
     };
 
+    // ::B_DangNhap — Bước 25:
+    // initiateOAuthLogin(provider) -> ::C_DangNhap
+    const initiateOAuthLogin = (provider) => {
+        const normalizedProvider = String(provider || '')
+            .trim()
+            .toLowerCase();
+
+        if (!['google', 'facebook'].includes(normalizedProvider)) {
+            setError('Nhà cung cấp đăng nhập không hợp lệ.');
+            return;
+        }
+
+        window.location.assign(
+            `${API_BASE_URL}/auth/${normalizedProvider}/redirect`
+        );
+    };
+
     return (
         <div className="login-page">
             <form className="login-box" onSubmit={submitLogin}>
                 <Link to="/" className="logo">
                     <div className="logo-text">
                         <span className="logo-name">Elly Beauty</span>
-
                     </div>
                 </Link>
 
@@ -108,6 +142,7 @@ function Login() {
                     value={formData.email}
                     onChange={handleChange}
                     placeholder={l.email}
+                    autoComplete="email"
                     required
                 />
 
@@ -118,6 +153,7 @@ function Login() {
                     value={formData.password}
                     onChange={handleChange}
                     placeholder={l.password}
+                    autoComplete="current-password"
                     required
                 />
 
@@ -139,10 +175,7 @@ function Login() {
                     <button
                         type="button"
                         className="social-btn google"
-                        // Bước 25: initiateOAuthLogin('google') -> ::C_DangNhap
-                        onClick={() => {
-                            window.location.href = 'https://ellybeauty-api.onrender.com/auth/google';
-                        }}
+                        onClick={() => initiateOAuthLogin('google')}
                     >
                         <span className="google-logo-text">
                             <span className="blue">G</span>
@@ -157,21 +190,23 @@ function Login() {
                     <button
                         type="button"
                         className="social-btn facebook"
-                        // Bước 25: initiateOAuthLogin('facebook') -> ::C_DangNhap
-                        onClick={() => {
-                            window.location.href = 'https://ellybeauty-api.onrender.com/auth/facebook';
-                        }}
+                        onClick={() => initiateOAuthLogin('facebook')}
                     >
                         Facebook
                     </button>
                 </div>
 
-                <button className="login-btn" type="submit" disabled={loading}>
+                <button
+                    className="login-btn"
+                    type="submit"
+                    disabled={loading}
+                >
                     {loading ? l.loading : l.btn}
                 </button>
 
                 <p className="message">
-                    {l.no_account} <Link to="/register">{l.register_link}</Link>
+                    {l.no_account}{' '}
+                    <Link to="/register">{l.register_link}</Link>
                 </p>
             </form>
         </div>
