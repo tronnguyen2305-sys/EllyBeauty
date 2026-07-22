@@ -1,16 +1,12 @@
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
 
 import numpy as np
-from fastapi import (
-    FastAPI,
-    File,
-    HTTPException,
-    UploadFile,
-)
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -19,25 +15,55 @@ from services.image_service import ImageService
 from services.lip_service import LipService
 
 
+# ============================================================
+# ĐƯỜNG DẪN
+# ============================================================
+
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "models"
 
-FACE_MODEL_PATH = (
-    MODEL_DIR / "face_landmarker.task"
-)
-
-LIP_MODEL_PATH = (
-    MODEL_DIR / "lip_segmentation.onnx"
-)
+FACE_MODEL_PATH = MODEL_DIR / "face_landmarker.task"
+LIP_MODEL_PATH = MODEL_DIR / "lip_segmentation.onnx"
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 
 ALLOWED_CONTENT_TYPES = {
     "image/jpeg",
+    "image/jpg",
     "image/png",
     "image/webp",
 }
 
+
+# ============================================================
+# CORS
+# ============================================================
+
+DEFAULT_ORIGINS = [
+    "https://ellybeauty-frontend.onrender.com",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+# Có thể thêm nhiều origin trong Render Environment:
+# ALLOWED_ORIGINS=https://domain1.com,https://domain2.com
+environment_origins = os.getenv("ALLOWED_ORIGINS", "")
+
+ALLOWED_ORIGINS = list(DEFAULT_ORIGINS)
+
+for origin in environment_origins.split(","):
+    normalized_origin = origin.strip().rstrip("/")
+
+    if (
+        normalized_origin
+        and normalized_origin not in ALLOWED_ORIGINS
+    ):
+        ALLOWED_ORIGINS.append(normalized_origin)
+
+
+# ============================================================
+# AI SERVICES
+# ============================================================
 
 face_service: FaceService | None = None
 lip_service: LipService | None = None
@@ -48,49 +74,72 @@ async def lifespan(app: FastAPI):
     global face_service
     global lip_service
 
-    face_service = FaceService(
-        FACE_MODEL_PATH
-    )
+    try:
+        if not FACE_MODEL_PATH.is_file():
+            raise RuntimeError(
+                f"Không tìm thấy Face Landmarker model: "
+                f"{FACE_MODEL_PATH}"
+            )
 
-    lip_service = LipService(
-        LIP_MODEL_PATH
-    )
+        if not LIP_MODEL_PATH.is_file():
+            raise RuntimeError(
+                f"Không tìm thấy Lip Segmentation model: "
+                f"{LIP_MODEL_PATH}"
+            )
 
-    print("AI models loaded successfully.")
+        face_service = FaceService(FACE_MODEL_PATH)
+        lip_service = LipService(LIP_MODEL_PATH)
 
-    yield
+        print("AI models loaded successfully.")
+        print(f"Allowed origins: {ALLOWED_ORIGINS}")
 
-    if face_service is not None:
-        face_service.close()
+        yield
 
+    finally:
+        if face_service is not None:
+            try:
+                face_service.close()
+            except Exception as error:
+                print(
+                    "Không thể đóng FaceService:",
+                    repr(error),
+                )
+
+        face_service = None
+        lip_service = None
+
+
+# ============================================================
+# FASTAPI
+# ============================================================
 
 app = FastAPI(
     title="Elly Beauty Lip AI",
     version="1.0.0",
+    description="API nhận diện vùng môi để thử màu son.",
     lifespan=lifespan,
 )
 
 
 app.add_middleware(
     CORSMiddleware,
-
-    # React Vite mặc định chạy cổng 5173.
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
+
+# ============================================================
+# ROUTES
+# ============================================================
 
 @app.get("/")
 def root():
     return {
         "success": True,
         "message": "Elly Beauty Lip AI is running.",
+        "allowed_origins": ALLOWED_ORIGINS,
     }
 
 
@@ -98,12 +147,10 @@ def root():
 def health():
     return {
         "success": True,
-        "face_model_loaded": (
-            face_service is not None
-        ),
-        "lip_model_loaded": (
-            lip_service is not None
-        ),
+        "status": "ready",
+        "service": "ellybeauty-lip-ai",
+        "face_model_loaded": face_service is not None,
+        "lip_model_loaded": lip_service is not None,
     }
 
 
@@ -111,11 +158,15 @@ def health():
 async def analyze_lips(
     image: UploadFile = File(...),
 ):
-    if image.content_type not in ALLOWED_CONTENT_TYPES:
+    content_type = (
+        image.content_type or ""
+    ).lower()
+
+    if content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(
             status_code=415,
             detail=(
-                "Chỉ chấp nhận ảnh JPG, PNG hoặc WEBP."
+                "Chỉ chấp nhận ảnh JPG, JPEG, PNG hoặc WEBP."
             ),
         )
 
@@ -138,7 +189,7 @@ async def analyze_lips(
             BytesIO(image_bytes)
         )
 
-        # Sửa ảnh bị xoay theo EXIF của điện thoại.
+        # Sửa chiều xoay ảnh dựa trên EXIF.
         pil_image = ImageOps.exif_transpose(
             pil_image
         ).convert("RGB")
@@ -149,6 +200,14 @@ async def analyze_lips(
             detail="File không phải là hình ảnh hợp lệ.",
         ) from error
 
+    except Exception as error:
+        print("IMAGE OPEN ERROR:", repr(error))
+
+        raise HTTPException(
+            status_code=400,
+            detail="Không thể đọc file hình ảnh.",
+        ) from error
+
     image_width, image_height = pil_image.size
 
     if image_width < 320 or image_height < 320:
@@ -156,7 +215,7 @@ async def analyze_lips(
             status_code=422,
             detail=(
                 "Ảnh quá nhỏ. "
-                "Vui lòng dùng ảnh từ 320×320 trở lên."
+                "Vui lòng sử dụng ảnh từ 320×320 trở lên."
             ),
         )
 
@@ -176,25 +235,75 @@ async def analyze_lips(
                 "Lip model chưa được khởi tạo."
             )
 
-        mouth_box = (
-            face_service.detect_mouth_box(
-                image_rgb
-            )
+        # Xác định vùng miệng.
+        mouth_box = face_service.detect_mouth_box(
+            image_rgb
         )
+
+        required_box_keys = {
+            "x1",
+            "y1",
+            "x2",
+            "y2",
+        }
+
+        if not required_box_keys.issubset(
+            mouth_box.keys()
+        ):
+            raise ValueError(
+                "Dữ liệu vùng miệng không hợp lệ."
+            )
+
+        x1 = max(
+            0,
+            min(
+                int(mouth_box["x1"]),
+                image_width - 1,
+            ),
+        )
+
+        y1 = max(
+            0,
+            min(
+                int(mouth_box["y1"]),
+                image_height - 1,
+            ),
+        )
+
+        x2 = max(
+            x1 + 1,
+            min(
+                int(mouth_box["x2"]),
+                image_width,
+            ),
+        )
+
+        y2 = max(
+            y1 + 1,
+            min(
+                int(mouth_box["y2"]),
+                image_height,
+            ),
+        )
+
+        normalized_mouth_box = {
+            "x1": x1,
+            "y1": y1,
+            "x2": x2,
+            "y2": y2,
+        }
 
         mouth_crop = pil_image.crop(
             (
-                mouth_box["x1"],
-                mouth_box["y1"],
-                mouth_box["x2"],
-                mouth_box["y2"],
+                x1,
+                y1,
+                x2,
+                y2,
             )
         )
 
-        crop_class_mask = (
-            lip_service.predict(
-                mouth_crop
-            )
+        crop_class_mask = lip_service.predict(
+            mouth_crop
         )
 
         full_lip_mask = (
@@ -202,7 +311,7 @@ async def analyze_lips(
                 image_width=image_width,
                 image_height=image_height,
                 crop_class_mask=crop_class_mask,
-                mouth_box=mouth_box,
+                mouth_box=normalized_mouth_box,
             )
         )
 
@@ -215,7 +324,8 @@ async def analyze_lips(
         if lip_pixel_count < 50:
             raise ValueError(
                 "Không xác định rõ vùng môi. "
-                "Vui lòng sử dụng ảnh chính diện và đủ sáng."
+                "Vui lòng sử dụng ảnh chính diện, "
+                "rõ khuôn mặt và đủ sáng."
             )
 
         mask_base64 = (
@@ -230,7 +340,7 @@ async def analyze_lips(
             "data": {
                 "image_width": image_width,
                 "image_height": image_height,
-                "mouth_box": mouth_box,
+                "mouth_box": normalized_mouth_box,
                 "lip_pixel_count": lip_pixel_count,
                 "lip_mask_base64": mask_base64,
                 "lip_mask_data_url": (
@@ -247,10 +357,16 @@ async def analyze_lips(
             detail=str(error),
         ) from error
 
+    except HTTPException:
+        raise
+
     except Exception as error:
         print("AI ERROR:", repr(error))
 
         raise HTTPException(
             status_code=500,
-            detail="AI không thể xử lý ảnh.",
+            detail=(
+                "AI không thể xử lý ảnh. "
+                "Vui lòng kiểm tra ảnh hoặc thử lại."
+            ),
         ) from error
