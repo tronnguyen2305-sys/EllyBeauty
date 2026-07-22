@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -287,131 +288,244 @@ class AuthController extends Controller
         }
     }
 
-    public function handleAuthCallback(Request $request, string $provider): RedirectResponse|JsonResponse
-    {
+    public function handleAuthCallback(
+        Request $request,
+        string $provider
+    ): JsonResponse|RedirectResponse {
         $provider = $this->normalizeProvider($provider);
 
+        $frontendUrl = rtrim(
+            (string) config(
+                'app.frontend_url',
+                'https://ellybeauty-frontend.onrender.com'
+            ),
+            '/'
+        );
+
         if ($provider === null) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Nhà cung cấp đăng nhập không hợp lệ',
-            ], 422);
-        }
-
-        $configError = $this->validateOAuthConfiguration($provider);
-        if ($configError !== null) {
-            return $configError;
-        }
-
-        if ($request->filled('error')) {
-            return $this->redirectOAuthError(
-                'Bạn đã hủy hoặc từ chối quyền đăng nhập ' . ucfirst($provider)
+            return redirect()->away(
+                $frontendUrl
+                    . '/login?oauth_error='
+                    . urlencode('Nhà cung cấp đăng nhập không hợp lệ.')
             );
         }
 
-        try {
-            $socialUser = Socialite::driver($provider)
-                ->stateless()
-                ->user();
+        /*
+     * Người dùng từ chối hoặc provider trả lỗi.
+     */
+        if ($request->filled('error')) {
+            $providerError = (string) $request->query(
+                'error_description',
+                $request->query('error')
+            );
 
-            $providerId = trim((string) $socialUser->getId());
-            $name = trim((string) ($socialUser->getName() ?: $socialUser->getNickname()));
-            $email = trim((string) $socialUser->getEmail());
-            $avatar = $socialUser->getAvatar();
-
-            if ($providerId === '') {
-                throw new RuntimeException('Nhà cung cấp không trả về mã tài khoản');
-            }
-
-            // Facebook có thể không trả email khi app chưa được cấp quyền email.
-            if ($email === '' && $provider === 'facebook') {
-                $email = $providerId . '@facebook.com';
-            }
-
-            if ($email === '') {
-                throw new RuntimeException(
-                    'Không lấy được email từ tài khoản ' . ucfirst($provider)
-                );
-            }
-
-            $user = DB::transaction(function () use (
-                $provider,
-                $providerId,
-                $name,
-                $email,
-                $avatar
-            ): User {
-                $providerColumn = $provider . '_id';
-                $user = null;
-
-                if (Schema::hasColumn('users', $providerColumn)) {
-                    $user = User::where($providerColumn, $providerId)->first();
-                }
-
-                if (!$user) {
-                    $user = User::where('email', $email)->first();
-                }
-
-                if (!$user) {
-                    $user = new User();
-                    $user->name = $name !== '' ? $name : Str::before($email, '@');
-                    $user->email = $email;
-                    $user->password = Hash::make(Str::random(48));
-
-                    if (Schema::hasColumn('users', 'role_id')) {
-                        $user->role_id = 2;
-                    }
-                } elseif (!$user->name && $name !== '') {
-                    $user->name = $name;
-                }
-
-                if (Schema::hasColumn('users', $providerColumn)) {
-                    $user->{$providerColumn} = $providerId;
-                }
-
-                if (Schema::hasColumn('users', 'avatar') && $avatar) {
-                    $user->avatar = $avatar;
-                }
-
-                if (Schema::hasColumn('users', 'is_active')) {
-                    $user->is_active = true;
-                }
-
-                $user->save();
-
-                $this->syncSocialProfile($user, $name, $avatar);
-
-                return $user;
-            });
-
-            if (!$this->isUserActive($user)) {
-                return $this->redirectOAuthError('Tài khoản đã bị vô hiệu hóa');
-            }
-
-            $token = $this->issueToken($user);
-            Auth::login($user);
-
-            $frontendUrl = rtrim((string) config('app.frontend_url'), '/');
-            if ($frontendUrl === '') {
-                throw new RuntimeException('FRONTEND_URL chưa được cấu hình');
-            }
+            Log::warning('OAUTH PROVIDER REJECTED', [
+                'provider' => $provider,
+                'error' => $providerError,
+            ]);
 
             return redirect()->away(
                 $frontendUrl
-                . '/social-auth?token=' . rawurlencode($token)
-                . '&provider=' . rawurlencode($provider)
+                    . '/login?oauth_error='
+                    . urlencode('Bạn đã hủy hoặc từ chối đăng nhập.')
+            );
+        }
+
+        $authorizationCode = (string) $request->query('code', '');
+
+        if ($authorizationCode === '') {
+            return redirect()->away(
+                $frontendUrl
+                    . '/login?oauth_error='
+                    . urlencode('Không nhận được mã xác thực.')
+            );
+        }
+
+        /*
+     * Không ghi mã OAuth thật vào log.
+     */
+        $codeHash = substr(
+            hash(
+                'sha256',
+                $provider . '|' . $authorizationCode
+            ),
+            0,
+            16
+        );
+
+        $lockKey = 'oauth_callback_lock_' . $codeHash;
+        $resultKey = 'oauth_callback_result_' . $codeHash;
+
+        try {
+            /*
+         * Ngăn hai request callback dùng cùng một code.
+         * Request thứ hai sẽ chờ request thứ nhất xử lý xong.
+         */
+            return Cache::lock($lockKey, 30)->block(
+                10,
+                function () use (
+                    $provider,
+                    $frontendUrl,
+                    $codeHash,
+                    $resultKey
+                ) {
+                    /*
+                 * Nếu callback này đã xử lý thành công,
+                 * dùng lại URL kết quả, không gọi Facebook lần hai.
+                 */
+                    $cachedRedirect = Cache::get($resultKey);
+
+                    if (
+                        is_string($cachedRedirect) &&
+                        $cachedRedirect !== ''
+                    ) {
+                        Log::info('OAUTH CALLBACK REUSED SAFELY', [
+                            'provider' => $provider,
+                            'code_hash' => $codeHash,
+                        ]);
+
+                        return redirect()->away(
+                            $cachedRedirect
+                        );
+                    }
+
+                    Log::info('OAUTH CALLBACK START', [
+                        'provider' => $provider,
+                        'code_hash' => $codeHash,
+                    ]);
+
+                    /*
+                 * Chỉ gọi user() đúng một lần.
+                 * Socialite tự đọc code từ request callback.
+                 */
+                    $socialUser = Socialite::driver($provider)
+                        ->stateless()
+                        ->user();
+
+                    $providerId = (string) $socialUser->getId();
+                    $name = trim(
+                        (string) (
+                            $socialUser->getName()
+                            ?: $socialUser->getNickname()
+                            ?: 'Khách hàng'
+                        )
+                    );
+                    $email = trim(
+                        (string) $socialUser->getEmail()
+                    );
+                    $avatar = $socialUser->getAvatar();
+
+                    /*
+                 * Facebook có thể không trả email.
+                 */
+                    if (
+                        $provider === 'facebook' &&
+                        $email === '' &&
+                        $providerId !== ''
+                    ) {
+                        $email =
+                            $providerId . '@facebook.com';
+                    }
+
+                    if ($providerId === '') {
+                        throw new RuntimeException(
+                            'Không nhận được ID tài khoản '
+                                . ucfirst($provider) . '.'
+                        );
+                    }
+
+                    if ($email === '') {
+                        throw new RuntimeException(
+                            'Không nhận được email tài khoản '
+                                . ucfirst($provider) . '.'
+                        );
+                    }
+
+                    $user = User::findUserByEmail($email);
+
+                    if ($user) {
+                        User::linkOAuthAccount(
+                            (int) $user->id,
+                            $provider,
+                            $providerId
+                        );
+                    } else {
+                        $user = User::createOAuthUser(
+                            $email,
+                            $name,
+                            $provider,
+                            $providerId,
+                            $avatar
+                        );
+                    }
+
+                    $token = User::createSession($user);
+
+                    if (!$token) {
+                        throw new RuntimeException(
+                            'Không thể tạo token đăng nhập.'
+                        );
+                    }
+
+                    Auth::login($user);
+
+                    $targetUrl =
+                        $frontendUrl
+                        . '/social-auth?token='
+                        . urlencode($token);
+
+                    /*
+                 * Lưu kết quả ngắn hạn để callback trùng
+                 * không đổi cùng code với Facebook lần nữa.
+                 */
+                    Cache::put(
+                        $resultKey,
+                        $targetUrl,
+                        now()->addMinutes(10)
+                    );
+
+                    Log::info('OAUTH CALLBACK SUCCESS', [
+                        'provider' => $provider,
+                        'code_hash' => $codeHash,
+                        'user_id' => $user->id,
+                    ]);
+
+                    return redirect()->away($targetUrl);
+                }
             );
         } catch (Throwable $error) {
             Log::error('OAUTH CALLBACK ERROR', [
                 'provider' => $provider,
+                'code_hash' => $codeHash,
                 'message' => $error->getMessage(),
-                'trace' => $error->getTraceAsString(),
             ]);
 
-            return $this->redirectOAuthError(
-                config('app.debug')
-                    ? $error->getMessage()
-                    : 'Không thể xác thực bằng ' . ucfirst($provider)
+            /*
+         * Có thể request đầu đã thành công,
+         * nhưng request trùng vừa bị Facebook từ chối.
+         */
+            $cachedRedirect = Cache::get($resultKey);
+
+            if (
+                is_string($cachedRedirect) &&
+                $cachedRedirect !== ''
+            ) {
+                return redirect()->away($cachedRedirect);
+            }
+
+            $message = str_contains(
+                strtolower($error->getMessage()),
+                'authorization code has been used'
+            )
+                ? 'Phiên đăng nhập Facebook đã được sử dụng. '
+                . 'Vui lòng bấm Facebook lại một lần.'
+                : 'Không thể xác thực bằng '
+                . ucfirst($provider) . '.';
+
+            return redirect()->away(
+                $frontendUrl
+                    . '/login?oauth_error='
+                    . urlencode($message)
             );
         }
     }
