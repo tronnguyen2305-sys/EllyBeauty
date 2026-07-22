@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -8,7 +9,7 @@ use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Hash;
 use App\Models\UserProfile;
 use App\Models\Address;
-
+use Illuminate\Support\Facades\Schema;
 class User extends Authenticatable
 {
     use HasFactory, Notifiable;
@@ -157,12 +158,27 @@ class User extends Authenticatable
     }
 
     /** linkOAuthAccount(userId, provider, provider_id) -> Sơ đồ Đăng ký OAuth */
-    public function linkOAuthAccount(string $provider, string $providerId): bool
-    {
-        $field = $provider === 'google' ? 'google_id' : 'facebook_id';
-        $this->{$field} = $providerId;
-        $this->is_active = true;
-        return $this->save();
+    public static function linkOAuthAccount(
+        int $userId,
+        string $provider,
+        string $providerId
+    ): bool {
+        if (!in_array($provider, ['google', 'facebook'], true)) {
+            return false;
+        }
+
+        $column = $provider === 'google'
+            ? 'google_id'
+            : 'facebook_id';
+
+        if (!Schema::hasColumn('users', $column)) {
+            return false;
+        }
+
+        return (bool) static::where('id', $userId)
+            ->update([
+                $column => $providerId,
+            ]);
     }
 
     /** createOAuthUser(email, name, provider, provider_id) -> Sơ đồ Đăng ký OAuth */
