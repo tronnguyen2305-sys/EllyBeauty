@@ -6,12 +6,8 @@ import Footer from "../Footer/Footer";
 import { addToCart } from "../../services/cartService";
 import { increaseCartCount } from "../../services/cartEvents";
 import RatingStars from "../RatingStars/RatingStars";
+import { API_URL, BACKEND_URL as API_ORIGIN } from "../../config/apiConfig";
 const PAGE_SIZE = 12;
-const API_URL = (
-    import.meta.env.VITE_API_URL
-    || 'http://127.0.0.1:8000/api'
-).replace(/\/+$/, '');
-const API_ORIGIN = API_URL.replace(/\/api$/, '');
 
 function ProductListPage({ type }) {
     const { value } = useParams();

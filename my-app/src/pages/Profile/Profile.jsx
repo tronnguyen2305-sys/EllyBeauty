@@ -39,11 +39,7 @@ import VoucherDetailModal from '../../components/VoucherList/VoucherDetailModal'
 import { useNavigate } from "react-router-dom";
 import { logoutApi } from "../../services/authApi";
 import { clearStoredCartCount } from "../../services/cartEvents";
-const API_URL = (
-    import.meta.env.VITE_API_URL
-    || 'http://127.0.0.1:8000/api'
-).replace(/\/+$/, '');
-const API_BASE = API_URL.replace(/\/api$/, '');
+import { API_URL, BACKEND_URL as API_BASE } from "../../config/apiConfig";
 const ORDERS_PER_PAGE = 3;
 
 

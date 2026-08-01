@@ -4,11 +4,7 @@ import axios from 'axios';
 import { FiArrowLeft, FiCheckCircle, FiEye, FiEyeOff, FiMail, FiShield } from 'react-icons/fi';
 import { useLanguage } from '../../context/LanguageContext';
 import './ForgotPassword.css';
-
-const API_BASE_URL = (
-    import.meta.env.VITE_API_URL ||
-    'http://127.0.0.1:8000/api'
-).replace(/\/+$/, '');
+import { API_URL as API_BASE_URL } from '../../config/apiConfig';
 
 const copy = {
     vi: {

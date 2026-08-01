@@ -1,5 +1,7 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+import { API_URL } from "../config/apiConfig";
 
+const API_BASE = API_URL;
+export default API_BASE;
 export async function adminFetch(path, options = {}) {
     const token = localStorage.getItem('token');
     const isFormData = options.body instanceof FormData;

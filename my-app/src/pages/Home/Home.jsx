@@ -11,14 +11,7 @@ import {
     getVoucherDetailApi,
     saveVoucherApi,
 } from '../../services/authApi';
-
-
-const API_URL = (
-    import.meta.env.VITE_API_URL
-    || 'http://127.0.0.1:8000/api'
-).replace(/\/+$/, '');
-
-
+import { API_URL } from '../../config/apiConfig';
 const normalizeLanguage = (value) => (
     String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
 );

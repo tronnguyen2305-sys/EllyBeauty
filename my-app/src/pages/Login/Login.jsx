@@ -4,11 +4,7 @@ import axios from 'axios';
 import './Login.css';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useLanguage } from '../../context/LanguageContext';
-
-const API_BASE_URL = (
-    import.meta.env.VITE_API_URL ||
-    'http://127.0.0.1:8000/api'
-).replace(/\/+$/, '');
+import { API_URL } from '../../config/apiConfig';
 
 function Login() {
     const { t } = useTranslation();
@@ -50,7 +46,7 @@ function Login() {
 
         try {
             const response = await axios.post(
-                `${API_BASE_URL}/auth/login`,
+                `${API_URL}/auth/login`,
                 formData,
                 {
                     headers: {
@@ -120,7 +116,7 @@ function Login() {
         }
 
         window.location.assign(
-            `${API_BASE_URL}/auth/${normalizedProvider}/redirect`
+            `${API_URL}/auth/${normalizedProvider}/redirect`
         );
     };
 

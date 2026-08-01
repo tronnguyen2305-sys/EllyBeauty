@@ -1,23 +1,24 @@
 import axios from 'axios';
-
+import { API_URL } from "../config/apiConfig";
 const api = axios.create({
-    baseURL: 'http://127.0.0.1:8000/api',
+    baseURL: API_URL,
     headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
+        Accept: "application/json",
+        "Content-Type": "application/json",
     },
 });
 
 api.interceptors.request.use(
     (config) => {
-        const language = localStorage.getItem('language') || 'vi';
-        config.headers['Accept-Language'] = language;
-        
+        const token = localStorage.getItem("token");
+
+        if (token) {
+            config.headers.Authorization = `Bearer ${token}`;
+        }
+
         return config;
     },
-    (error) => {
-        return Promise.reject(error);
-    }
+    (error) => Promise.reject(error)
 );
 
 api.interceptors.response.use(

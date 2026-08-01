@@ -1,5 +1,4 @@
-const API_BASE_URL =
-    import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+import { API_URL } from "../config/apiConfig";
 
 /**
  * Lấy toàn bộ sản phẩm son môi kèm thương hiệu + bảng màu từ Laravel.
@@ -7,7 +6,7 @@ const API_BASE_URL =
  * và hiển thị ngay giá + màu ở khối "Kết quả" khi người dùng chọn.
  */
 export async function fetchLipstickCatalog() {
-    const res = await fetch(`${API_BASE_URL}/lipstick/catalog`, {
+    const res = await fetch(`${API_URL}/lipstick/catalog`, {
         headers: { Accept: 'application/json' },
     });
 

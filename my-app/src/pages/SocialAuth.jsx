@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ||
-  'http://127.0.0.1:8000/api'
-).replace(/\/+$/, '');
+import { API_URL } from '../config/apiConfig';
 
 function SocialAuth() {
   const navigate = useNavigate();
@@ -53,7 +49,7 @@ function SocialAuth() {
         localStorage.setItem('token', token);
         localStorage.setItem('api_token', token);
 
-        const response = await fetch(`${API_BASE_URL}/auth/me`, {
+        const response = await fetch(`${API_URL}/auth/me`, {
           method: 'GET',
           headers: {
             Accept: 'application/json',

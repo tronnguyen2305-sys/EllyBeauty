@@ -1,4 +1,4 @@
-const API_URL = "http://127.0.0.1:8000/api";
+import { API_URL } from "../config/apiConfig";
 
 function getToken() {
   return localStorage.getItem("token");

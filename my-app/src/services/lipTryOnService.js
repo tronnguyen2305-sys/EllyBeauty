@@ -1,7 +1,4 @@
-
-
-const LIP_AI_URL =
-    import.meta.env.VITE_LIP_AI_URL || 'http://127.0.0.1:8002';
+import { LIP_AI_URL } from "../config/apiConfig";
 
 /**
  * Gửi 1 ảnh khuôn mặt lên lipstick_service để nhận về mask vùng môi.

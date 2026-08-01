@@ -11,17 +11,12 @@ import {
     submitProductReview,
     getReviewEligibility,
 } from "../../services/reviewService";
+import { API_URL as API_BASE, BACKEND_URL as BACKEND_BASE } from "../../config/apiConfig";
 const TABS = [
     { key: "description", label: "Mô tả sản phẩm" },
     { key: "ingredients", label: "Thành phần" },
     { key: "usage", label: "Hướng dẫn sử dụng" },
 ];
-
-const API_BASE = (
-    import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api"
-).replace(/\/+$/, "");
-
-const BACKEND_BASE = API_BASE.replace(/\/api$/, "");
 
 const normalizeContentText = (value) => {
     if (value === null || value === undefined) return "";
