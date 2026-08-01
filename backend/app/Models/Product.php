@@ -19,6 +19,8 @@ class Product extends Model
 {
     protected $table = 'products';
 
+    protected $appends = ['rating_avg', 'rating_count'];
+
     protected $fillable = [
         'category_id',
         'brand_id',
@@ -26,6 +28,12 @@ class Product extends Model
         'name_en',
         'description',
         'description_en',
+        'short_description',
+        'short_description_en',
+        'ingredients',
+        'ingredients_en',
+        'usage',
+        'usage_en',
         'price',
         'stock',
         'stock_count',
@@ -61,6 +69,28 @@ class Product extends Model
         return $this->hasMany(ProductReview::class, 'product_id');
     }
 
+
+    public function getRatingAvgAttribute()
+    {
+        $reviews = $this->relationLoaded('reviews')
+            ? $this->reviews
+            : $this->reviews()->get(['rating']);
+
+        if ($reviews->isEmpty()) {
+            return 0;
+        }
+
+        return round((float) $reviews->avg('rating'), 1);
+    }
+
+    /** Tổng số lượt đánh giá của sản phẩm. */
+    public function getRatingCountAttribute()
+    {
+        return $this->relationLoaded('reviews')
+            ? $this->reviews->count()
+            : $this->reviews()->count();
+    }
+
     public function promotions()
     {
         return $this->belongsToMany(
@@ -94,7 +124,7 @@ class Product extends Model
             ->get();
     }
 
-    /** Entity method theo sơ đồ Thêm sản phẩm: getBrands() */
+  
     public static function getBrands()
     {
         if (!Schema::hasTable('brands')) {
@@ -110,7 +140,7 @@ class Product extends Model
             ->get();
     }
 
-    /** Entity method theo sơ đồ Xem sản phẩm: fetchAllProducts() */
+
     public static function fetchAllProducts()
     {
         return static::with(['brand', 'category', 'images'])
@@ -118,7 +148,7 @@ class Product extends Model
             ->get();
     }
 
-    /** Entity method theo sơ đồ Cập nhật sản phẩm: findById(productId) */
+
     public static function findById($productId): ?self
     {
         return static::with(['brand', 'category', 'images'])->find($productId);
@@ -130,7 +160,6 @@ class Product extends Model
         return static::findById($productId);
     }
 
-    /** Entity method theo sơ đồ Tìm kiếm sản phẩm: findProductByKeyword(keyword) */
     public static function findProductByKeyword($keyword)
     {
         $keyword = trim((string) $keyword);
@@ -153,7 +182,7 @@ class Product extends Model
             ->get();
     }
 
-    /** Entity method theo sơ đồ Thêm sản phẩm: validateImages(images) */
+
     public static function validateImages(array $images): array
     {
         if (count($images) > 9) {
@@ -192,13 +221,14 @@ class Product extends Model
 
     /**
      * Entity method theo sơ đồ Thêm sản phẩm:
-     * saveProduct(tenSP, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
+     * saveProduct(tenSP, tenSP_en, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
      */
-    public static function saveProduct($tenSP, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, array $images = [], $bienThe = null): self
+    public static function saveProduct($tenSP, $tenSP_en, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, array $images = [], $bienThe = null): self
     {
-        return DB::transaction(function () use ($tenSP, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, $images, $bienThe) {
+        return DB::transaction(function () use ($tenSP, $tenSP_en, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, $images, $bienThe) {
             $productData = [
                 'name' => $tenSP,
+                'name_en' => $tenSP_en,
                 'category_id' => $danhMuc,
                 'brand_id' => $thuongHieu,
                 'description' => $moTa,
@@ -222,11 +252,11 @@ class Product extends Model
 
     /**
      * Entity method theo sơ đồ Cập nhật sản phẩm:
-     * updateProduct(productId, name, image, category, brand, description, price, quantity, status)
+     * updateProduct(productId, name, name_en, image, category, brand, description, price, quantity, status)
      */
-    public static function updateProduct($productId, $name, $image, $category, $brand, $description, $price, $quantity, $status): ?self
+    public static function updateProduct($productId, $name, $name_en, $image, $category, $brand, $description, $price, $quantity, $status): ?self
     {
-        return DB::transaction(function () use ($productId, $name, $image, $category, $brand, $description, $price, $quantity, $status) {
+        return DB::transaction(function () use ($productId, $name, $name_en, $image, $category, $brand, $description, $price, $quantity, $status) {
             $product = static::find($productId);
             if (!$product) {
                 return null;
@@ -234,6 +264,7 @@ class Product extends Model
 
             $productData = [
                 'name' => $name,
+                'name_en' => $name_en,
                 'category_id' => $category,
                 'brand_id' => $brand,
                 'description' => $description,

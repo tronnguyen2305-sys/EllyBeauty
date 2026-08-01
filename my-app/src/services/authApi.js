@@ -2,7 +2,7 @@ import axios from 'axios';
 
 export const API_URL = (
   import.meta.env.VITE_API_URL ||
-  'https://ellybeauty-api.onrender.com/api'
+  'http://127.0.0.1:8000/api'
 ).replace(/\/+$/, '');
 
 export const API_BASE_URL = API_URL;
@@ -338,6 +338,26 @@ export const getMyVouchersApi = () =>
 
 export const requestDiscountCodes = getMyVouchersApi;
 
+export const getVoucherDetailApi = (voucherId) =>
+  axios.get(`${API_URL}/vouchers/${voucherId}`);
+
+export const getVoucherProductsApi = (voucherId) =>
+  axios.get(`${API_URL}/vouchers/${voucherId}/products`);
+
+export const saveVoucherApi = (voucherId) =>
+  axios.post(
+    `${API_URL}/my-vouchers/${voucherId}`,
+    {},
+    authHeader()
+  );
+
+export const saveVoucherByCodeApi = (code) =>
+  axios.post(
+    `${API_URL}/my-vouchers/save-by-code`,
+    { code },
+    authHeader()
+  );
+
 export const applyDiscountCode = (discountCode) =>
   axios.post(
     `${API_URL}/cart/apply-voucher`,
@@ -347,6 +367,34 @@ export const applyDiscountCode = (discountCode) =>
     },
     authHeader()
   );
+
+/* ========================= RESET MẬT KHẨU QUA EMAIL ========================= */
+
+export const validateResetLink = (token, email) =>
+  api
+    .get('/auth/reset-password/validate', {
+      params: { token, email },
+    })
+    .then(getData)
+    .catch(throwApiError);
+
+export const submitNewPassword = (
+  token,
+  email,
+  newPassword,
+  confirmPassword
+) =>
+  api
+    .post('/auth/reset-password', {
+      token,
+      email,
+      newPassword,
+      confirmPassword,
+      password: newPassword,
+      password_confirmation: confirmPassword,
+    })
+    .then(getData)
+    .catch(throwApiError);
 
 /* ========================= ĐĂNG XUẤT ========================= */
 

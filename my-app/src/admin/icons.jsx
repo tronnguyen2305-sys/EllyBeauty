@@ -167,6 +167,15 @@ export default function Icon({ name, size = 18 }) {
                     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                 </svg>
             );
+        case 'key':
+            return (
+                <svg {...common}>
+                    <circle cx="8" cy="15" r="4" />
+                    <path d="m11 12 8-8" />
+                    <path d="m15 8 3 3" />
+                    <path d="m17 6 2 2" />
+                </svg>
+            );
         case 'trash':
             return (
                 <svg {...common}>

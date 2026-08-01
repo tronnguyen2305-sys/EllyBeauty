@@ -42,6 +42,41 @@ class Voucher extends Model
         'expired_at' => 'datetime',
     ];
 
+
+    /**
+     * Các sản phẩm được áp dụng voucher thông qua bảng voucher_products.
+     */
+    public function products()
+    {
+        return $this->belongsToMany(
+            Product::class,
+            'voucher_products',
+            'voucher_id',
+            'product_id'
+        )->withTimestamps();
+    }
+
+    /**
+     * Các bản ghi voucher đã được người dùng lưu.
+     */
+    public function userVouchers()
+    {
+        return $this->hasMany(UserVoucher::class, 'voucher_id');
+    }
+
+    /**
+     * Các phương thức thanh toán được phép dùng voucher.
+     */
+    public function paymentMethods()
+    {
+        return $this->belongsToMany(
+            PaymentMethod::class,
+            'voucher_payment_methods',
+            'voucher_id',
+            'payment_method_id'
+        );
+    }
+
     private static function money($value): string
     {
         return number_format((float) $value, 0, ',', '.') . 'đ';
@@ -64,26 +99,60 @@ class Voucher extends Model
         return Carbon::parse($value)->format('Y-m-d\TH:i');
     }
 
+    private static function isEnabledFlag($value, bool $default = true): bool
+    {
+        if ($value === null || $value === '') {
+            return $default;
+        }
+
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_numeric($value)) {
+            return (int) $value === 1;
+        }
+
+        $normalized = mb_strtolower(trim((string) $value));
+
+        if (in_array($normalized, ['0', 'false', 'inactive', 'disabled', 'không hoạt động', 'tạm ngưng'], true)) {
+            return false;
+        }
+
+        if (in_array($normalized, ['1', 'true', 'active', 'enabled', 'hoạt động', 'đang áp dụng'], true)) {
+            return true;
+        }
+
+        return $default;
+    }
+
     public static function formatVoucher($v): array
     {
         $now = now();
-        $status = 'active';
-
-        $rawStatus = $v->status ?? 1;
-        $rawActive = $v->is_active ?? 1;
-        if ((string) $rawStatus === '0' || (string) $rawStatus === 'disabled' || (int) $rawActive !== 1) {
-            $status = 'disabled';
-        }
-        if (!empty($v->expired_at) && Carbon::parse($v->expired_at)->lt($now)) {
-            $status = 'expired';
-        }
-
         $discountType = $v->discount_type ?? 'fixed';
         $discountValue = (float) ($v->discount_value ?? 0);
         $minOrder = (float) ($v->min_order_value ?? 0);
         $maxDiscount = $v->max_discount_value ?? null;
         $quantity = (int) ($v->quantity ?? 0);
         $usedCount = (int) ($v->used_count ?? 0);
+
+        // status và is_active trong database đều là cờ bật/tắt.
+        // Không dùng trạng thái theo ngày để ghi ngược vào hai cột này.
+        $enabledByStatus = self::isEnabledFlag($v->status ?? null, true);
+        $enabledByActive = self::isEnabledFlag($v->is_active ?? null, true);
+        $configuredActive = $enabledByStatus && $enabledByActive;
+
+        if (! $configuredActive) {
+            $status = 'disabled';
+        } elseif (! empty($v->expired_at) && Carbon::parse($v->expired_at)->lt($now)) {
+            $status = 'expired';
+        } elseif (! empty($v->start_date) && Carbon::parse($v->start_date)->gt($now)) {
+            $status = 'upcoming';
+        } elseif ($quantity > 0 && $usedCount >= $quantity) {
+            $status = 'exhausted';
+        } else {
+            $status = 'active';
+        }
 
         return [
             'id' => $v->id,
@@ -99,16 +168,31 @@ class Voucher extends Model
             'start_date' => self::dateInput($v->start_date ?? null),
             'expired_at' => self::dateInput($v->expired_at ?? null),
             'description' => $v->description ?? null,
-            'active_flag' => $status === 'active',
-            'is_active' => $status === 'active',
+            'active_flag' => $configuredActive,
+            'configured_active' => $configuredActive,
+            'is_active' => $configuredActive,
             'type' => $discountType === 'percent' ? 'Giảm %' : 'Giảm số tiền',
             'value' => $discountType === 'percent'
-                ? rtrim(rtrim((string) $discountValue, '0'), '.') . '%'
-                : self::money($discountValue),
+    ? rtrim(
+        rtrim(
+            number_format($discountValue, 2, '.', ''),
+            '0'
+        ),
+        '.'
+    ) . '%'
+    : self::money($discountValue),
             'condition' => $minOrder > 0 ? 'Đơn từ ' . self::money($minOrder) : 'Không giới hạn',
             'usage' => self::number($usedCount) . ' / ' . ($quantity > 0 ? self::number($quantity) : '—'),
             'expire' => self::dateVN($v->expired_at ?? null),
             'status' => $status,
+            'brand_id' => $v->brand_id ?? null,
+            'category_id' => $v->category_id ?? null,
+            'is_free_shipping' => (bool) ($v->is_free_shipping ?? false),
+            'max_use_per_user' => (int) ($v->max_use_per_user ?? 1),
+            'products_count' => (int) ($v->products_count ?? 0),
+            'remaining_quantity' => $quantity > 0
+                ? max(0, $quantity - $usedCount)
+                : null,
         ];
     }
 

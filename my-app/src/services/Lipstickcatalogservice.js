@@ -1,5 +1,5 @@
 const API_BASE_URL =
-    import.meta.env.VITE_API_URL || 'https://ellybeauty-api.onrender.com/api';
+    import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
 
 /**
  * Lấy toàn bộ sản phẩm son môi kèm thương hiệu + bảng màu từ Laravel.

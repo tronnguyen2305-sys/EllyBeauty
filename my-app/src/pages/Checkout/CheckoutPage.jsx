@@ -12,7 +12,7 @@ import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
 import './CheckoutPage.css';
 
-const IMAGE_BASE = 'https://ellybeauty-api.onrender.com';
+const IMAGE_BASE = 'http://127.0.0.1:8000';
 
 function getImageUrl(image) {
   const value = String(image || '');

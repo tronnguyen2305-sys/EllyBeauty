@@ -4,6 +4,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import Home from './pages/Home/Home';
 import Login from './pages/Login/Login';
 import Register from './pages/Register/Register';
+import ForgotPassword from './pages/ForgotPassword/ForgotPassword';
 import SocialAuth from './pages/SocialAuth';
 import Profile from './pages/Profile/Profile';
 import OAuthSuccess from './pages/OAuthSuccess/OAuthSuccess';
@@ -16,6 +17,10 @@ import ProductDetailPage from './pages/ProductDetail/ProductDetailPage';
 import CartPage from './pages/Cart/Cartpage';
 import CheckoutPage from './pages/Checkout/CheckoutPage';
 import CheckoutSuccessPage from './pages/Checkout/CheckoutSuccessPage';
+import FooterInfoPage from './pages/FooterInfo/FooterInfoPage';
+import PromotionsPage from './pages/Promotions/PromotionsPage';
+import ContactPage from './pages/Contact/ContactPage';
+import AboutPage from './pages/About/AboutPage';
 
 import AdminLayout from './admin/AdminLayout';
 import Dashboard from './admin/pages/Dashboard';
@@ -37,6 +42,8 @@ function App() {
                 <Route path="/Login" element={<Navigate to="/login" replace />} />
 
                 <Route path="/register" element={<Register />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<Navigate to="/forgot-password" replace />} />
 
                 <Route path="/skin-test" element={<SkinAnalysis />} />
                 <Route path="/lipstick-test" element={<LipstickTryOn />} />
@@ -50,7 +57,17 @@ function App() {
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/checkout-success" element={<CheckoutSuccessPage />} />
 
+                <Route path="/privacy-policy" element={<FooterInfoPage pageType="privacy" />} />
+                <Route path="/return-policy" element={<FooterInfoPage pageType="return" />} />
+                <Route path="/payment-policy" element={<FooterInfoPage pageType="payment" />} />
+                <Route path="/stores" element={<FooterInfoPage pageType="stores" />} />
+
+                <Route path="/promotions" element={<PromotionsPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/about" element={<AboutPage />} />
+
                 <Route path="/voucher/:value/products" element={<ProductListPage type="voucher" />} />
+                <Route path="/promotions/:value/products" element={<ProductListPage type="promotion" />} />
                 <Route path="/products/all" element={<ProductListPage type="all" />} />
                 <Route path="/products/flashsale" element={<ProductListPage type="flashsale" />} />
                 <Route path="/products/category/:value" element={<ProductListPage type="category" />} />

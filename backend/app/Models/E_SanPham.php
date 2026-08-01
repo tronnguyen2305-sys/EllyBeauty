@@ -12,6 +12,7 @@ class E_SanPham
         $selects = [
             'p.id',
             'p.name',
+            'p.name_en',
             'p.price',
             'p.category_id',
             'p.brand_id',
@@ -55,6 +56,7 @@ class E_SanPham
             'id' => '#EB-' . str_pad($product->id, 5, '0', STR_PAD_LEFT),
             'sku' => 'EB-' . str_pad($product->id, 5, '0', STR_PAD_LEFT),
             'name' => $product->name,
+            'name_en' => $product->name_en ?? '',
             'image' => $product->image ?? '',
             'category_id' => $product->category_id,
             'category' => $product->category_name ?: '—',
@@ -82,7 +84,9 @@ class E_SanPham
             if (array_key_exists('name', $data)) {
                 $update['name'] = $data['name'];
             }
-
+            if (array_key_exists('name_en', $data)) {
+                $update['name_en'] = $data['name_en'] ?? '';
+            }
             if (array_key_exists('category_id', $data)) {
                 $update['category_id'] = $data['category_id'];
             }

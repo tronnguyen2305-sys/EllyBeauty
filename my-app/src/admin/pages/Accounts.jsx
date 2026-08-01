@@ -44,6 +44,7 @@ export default function Accounts() {
     const [viewItem, setViewItem] = useState(null);
     const [editItem, setEditItem] = useState(null);
     const [deleteItem, setDeleteItem] = useState(null);
+    const [resetItem, setResetItem] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [busyId, setBusyId] = useState(null);
     const { showToast, ToastContainer } = useToast();
@@ -111,6 +112,32 @@ export default function Accounts() {
             loadUsers();
         } catch (err) {
             showToast(err.message || 'Lưu tài khoản thất bại.', 'error');
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const initiateResetPassword = async (userId) => {
+        if (!userId) return;
+
+        setBusyId(`reset-${userId}`);
+
+        try {
+            const result = await adminFetch(
+                `/admin/users/${userId}/reset-password`,
+                { method: 'POST' }
+            );
+
+            showToast(
+                result?.message || 'Đã gửi liên kết đặt lại mật khẩu.',
+                'success'
+            );
+            setResetItem(null);
+        } catch (err) {
+            showToast(
+                err.message || 'Không thể gửi email đặt lại mật khẩu.',
+                'error'
+            );
         } finally {
             setBusyId(null);
         }
@@ -201,9 +228,10 @@ export default function Accounts() {
                                     <td>{u.created_at}</td>
                                     <td>
                                         <div className="ap-actions">
-                                            <button className="ap-action ap-action--view" onClick={() => setViewItem(u)} aria-label="Xem"><Icon name="eye" size={17} /></button>
-                                            <button className="ap-action ap-action--edit" onClick={() => openEdit(u)} aria-label="Sửa"><Icon name="edit" size={17} /></button>
-                                            <button className="ap-action ap-action--delete" onClick={() => setDeleteItem(u)} aria-label="Xoá"><Icon name="trash" size={17} /></button>
+                                            <button className="ap-action ap-action--view" onClick={() => setViewItem(u)} aria-label="Xem" title="Xem chi tiết"><Icon name="eye" size={17} /></button>
+                                            <button className="ap-action ap-action--edit" onClick={() => openEdit(u)} aria-label="Sửa" title="Chỉnh sửa"><Icon name="edit" size={17} /></button>
+                                            <button className="ap-action ap-action--reset" onClick={() => setResetItem(u)} aria-label="Reset mật khẩu" title="Gửi link reset mật khẩu"><Icon name="key" size={17} /></button>
+                                            <button className="ap-action ap-action--delete" onClick={() => setDeleteItem(u)} aria-label="Xoá" title="Xoá tài khoản"><Icon name="trash" size={17} /></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -291,6 +319,44 @@ export default function Accounts() {
                         <label>Avatar URL</label>
                         <input value={form.avatar} onChange={(e) => setField('avatar', e.target.value)} placeholder="Có thể bỏ trống" />
                     </div>
+                </Modal>
+            )}
+
+            {resetItem && (
+                <Modal
+                    title="Gửi liên kết đặt lại mật khẩu"
+                    onClose={() => setResetItem(null)}
+                    footer={(
+                        <>
+                            <button
+                                className="ap-btn ap-btn--ghost"
+                                onClick={() => setResetItem(null)}
+                            >
+                                Huỷ
+                            </button>
+                            <button
+                                className="ap-btn ap-btn--primary"
+                                disabled={busyId === `reset-${resetItem.id}`}
+                                onClick={() => initiateResetPassword(resetItem.id)}
+                            >
+                                {busyId === `reset-${resetItem.id}`
+                                    ? 'Đang gửi...'
+                                    : 'Gửi email reset'}
+                            </button>
+                        </>
+                    )}
+                >
+                    <p>
+                        Hệ thống sẽ tạo liên kết đặt lại mật khẩu và gửi đến:
+                    </p>
+                    <p>
+                        <strong>{resetItem.email}</strong>
+                    </p>
+                    <p style={{ color: '#8b93ad', fontSize: 13 }}>
+                        Liên kết chỉ dùng được một lần và hết hạn sau 60 phút.
+                        Sau khi đổi mật khẩu, toàn bộ phiên đăng nhập cũ của
+                        tài khoản sẽ bị xoá.
+                    </p>
                 </Modal>
             )}
 

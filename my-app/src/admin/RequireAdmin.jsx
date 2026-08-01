@@ -14,7 +14,7 @@ export default function RequireAdmin({ children }) {
     const savedUser = localStorage.getItem('user');
     const user = savedUser ? JSON.parse(savedUser) : null;
 
-    const isAdmin = user?.role_id === 1; // 1 = admin trong bảng roles
+    const isAdmin = Number(user?.role_id) === 1; // 1 = admin trong bảng roles
 
     if (!user) {
         return <Navigate to="/login" replace />;

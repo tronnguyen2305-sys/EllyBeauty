@@ -3,14 +3,119 @@ import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useLocalizedField } from '../../hooks/useLocalizedField';
 import { Link, useNavigate } from "react-router-dom";
+import VoucherDetailModal from '../../components/VoucherList/VoucherDetailModal';
+import RatingStars from '../../components/RatingStars/RatingStars';
+import {
+    getMyVouchersApi,
+    getVoucherDetailApi,
+    saveVoucherApi,
+} from '../../services/authApi';
+
+
+const API_URL = (
+    import.meta.env.VITE_API_URL
+    || 'http://127.0.0.1:8000/api'
+).replace(/\/+$/, '');
+
+
+const normalizeLanguage = (value) => (
+    String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
+);
+
+/**
+ * Đồng bộ ngôn ngữ dữ liệu với chính bộ bản dịch đang hiển thị.
+ *
+ * Một số phiên bản useTranslation trả về `t` đã đổi sang VI nhưng biến
+ * `language` vẫn giữ EN. Khi đó chữ cố định là tiếng Việt, còn API và
+ * name/name_en vẫn bị chọn theo tiếng Anh. Ưu tiên nhận diện từ `t` để
+ * navbar, danh mục và sản phẩm luôn dùng cùng một ngôn ngữ.
+ */
+const resolveCurrentLanguage = (language, translations) => {
+    const header = translations?.header || {};
+    const productLabel = String(
+        header.product
+        || header.products
+        || ''
+    ).trim().toLowerCase();
+
+    if (
+        productLabel === 'sản phẩm'
+        || productLabel === 'san pham'
+    ) {
+        return 'vi';
+    }
+
+    if (
+        productLabel === 'product'
+        || productLabel === 'products'
+    ) {
+        return 'en';
+    }
+
+    return normalizeLanguage(language);
+};
+
+const buildLocalizedApiUrl = (path, language) => {
+    const separator = path.includes('?') ? '&' : '?';
+
+    return `${API_URL}${path}${separator}lang=${encodeURIComponent(language)}`;
+};
+
+/**
+ * Luôn ưu tiên dữ liệu đúng với nút VI/EN đang chọn.
+ * VI: name_vi -> name -> name_en
+ * EN: name_en -> name -> name_vi
+ */
+const getLocalizedField = (item, field, language) => {
+    if (!item) return '';
+
+    const currentLanguage = normalizeLanguage(language);
+    const nestedValue = item?.translations?.[currentLanguage]?.[field];
+
+    if (typeof nestedValue === 'string' && nestedValue.trim()) {
+        return nestedValue.trim();
+    }
+
+    const candidates = currentLanguage === 'en'
+        ? [
+            `${field}_en`,
+            `${field}En`,
+            field,
+            `original_${field}`,
+            `${field}_original`,
+            `${field}_vi`,
+            `${field}Vi`,
+        ]
+        : [
+            `${field}_vi`,
+            `${field}Vi`,
+            `original_${field}`,
+            `${field}_original`,
+            field,
+            `${field}_en`,
+            `${field}En`,
+        ];
+
+    for (const key of candidates) {
+        const value = item?.[key];
+        if (value !== null && value !== undefined && String(value).trim()) {
+            return String(value).trim();
+        }
+    }
+
+    return '';
+};
 
 function Home() {
     const [products, setProducts] = useState([]);
     const [brands, setBrands] = useState([]);
     const [menu, setMenu] = useState([]);
     const [vouchers, setVouchers] = useState([]);
+    const [selectedVoucher, setSelectedVoucher] = useState(null);
+    const [savedVoucherIds, setSavedVoucherIds] = useState(new Set());
+    const [savingVoucherId, setSavingVoucherId] = useState(null);
+    const [voucherMessage, setVoucherMessage] = useState('');
     const [recommendedProducts, setRecommendedProducts] = useState([]);
     const [recommendPage, setRecommendPage] = useState(1);
     const [currentTime, setCurrentTime] = useState(new Date().getTime());
@@ -19,40 +124,103 @@ function Home() {
     const brandSliderRef = useRef(null);
 
     const { t, language } = useTranslation();
-    const { getField } = useLocalizedField();
+    const currentLanguage = resolveCurrentLanguage(language, t);
     const navigate = useNavigate();
-    const h = t.home;
-    const v = t.voucher;
+    const h = t?.home || {};
+    const v = t?.voucher || {};
+
+    const homeText = {
+        skin_test: h.skin_test || (currentLanguage === 'en' ? 'Skin analysis' : 'Phân tích da'),
+        lipstick_test: h.lipstick_test || (currentLanguage === 'en' ? 'Lipstick try-on' : 'Thử son'),
+        flash_sale: h.flash_sale || 'FLASH SALE',
+        see_all: h.see_all || h.view_all || (currentLanguage === 'en' ? 'View all' : 'Xem tất cả'),
+        days: h.days || (currentLanguage === 'en' ? 'Days' : 'Ngày'),
+        hours: h.hours || (currentLanguage === 'en' ? 'Hours' : 'Giờ'),
+        minutes: h.minutes || (currentLanguage === 'en' ? 'Minutes' : 'Phút'),
+        seconds: h.seconds || (currentLanguage === 'en' ? 'Seconds' : 'Giây'),
+        buy_now: h.buy_now || (currentLanguage === 'en' ? 'Buy now' : 'Mua ngay'),
+        hot_categories: h.hot_categories || (currentLanguage === 'en' ? 'Popular categories' : 'Danh mục nổi bật'),
+        featured_brands: h.featured_brands || (currentLanguage === 'en' ? 'Featured brands' : 'Thương hiệu nổi bật'),
+        why_us: h.why_us || (currentLanguage === 'en' ? 'Why choose us?' : 'Tại sao chọn chúng tôi?'),
+        why_us_sub: h.why_us_sub || '',
+        why_authentic: h.why_authentic || (currentLanguage === 'en' ? 'Authentic products' : 'Sản phẩm chính hãng'),
+        why_authentic_desc: h.why_authentic_desc || '',
+        why_ship: h.why_ship || (currentLanguage === 'en' ? 'Fast shipping' : 'Giao hàng nhanh'),
+        why_ship_desc: h.why_ship_desc || '',
+        why_promo: h.why_promo || (currentLanguage === 'en' ? 'Great promotions' : 'Ưu đãi hấp dẫn'),
+        why_promo_desc: h.why_promo_desc || '',
+        why_support: h.why_support || (currentLanguage === 'en' ? 'Customer support' : 'Hỗ trợ khách hàng'),
+        why_support_desc: h.why_support_desc || '',
+    };
+
+    const voucherText = {
+        save: v.save || (currentLanguage === 'en' ? 'Save' : 'Lưu'),
+    };
 
     const heroImage = '/images/banner.png';
 
     useEffect(() => {
-        fetch('https://ellybeauty-api.onrender.com/api/products', {
-            headers: { 'Accept-Language': language },
+        fetch(buildLocalizedApiUrl('/products', currentLanguage), {
+            cache: 'no-store',
+            headers: {
+                'Accept': 'application/json',
+                'Accept-Language': currentLanguage,
+            },
         })
             .then(res => res.json())
-            .then(data => setProducts(data))
+            .then(data => {
+                const list = Array.isArray(data)
+                    ? data
+                    : (Array.isArray(data?.data) ? data.data : []);
+
+                setProducts(list);
+            })
             .catch(err => console.log(err));
-    }, [language]);
+    }, [currentLanguage]);
 
     useEffect(() => {
-        fetch('https://ellybeauty-api.onrender.com/api/menu', {
-            headers: { 'Accept-Language': language },
+        fetch(buildLocalizedApiUrl('/menu', currentLanguage), {
+            cache: 'no-store',
+            headers: {
+                'Accept': 'application/json',
+                'Accept-Language': currentLanguage,
+            },
         })
             .then(res => res.json())
-            .then(data => setMenu(data))
+            .then(data => {
+                const list = Array.isArray(data)
+                    ? data
+                    : (Array.isArray(data?.data) ? data.data : []);
+
+                setMenu(list);
+            })
             .catch(() => { });
-    }, [language]);
+    }, [currentLanguage]);
 
     useEffect(() => {
-        fetch('https://ellybeauty-api.onrender.com/api/vouchers')
+        fetch(`${API_URL}/vouchers`)
             .then(res => res.json())
-            .then(data => setVouchers(data))
+            .then(data => setVouchers(Array.isArray(data) ? data : []))
             .catch(err => console.log(err));
     }, []);
 
     useEffect(() => {
-        fetch('https://ellybeauty-api.onrender.com/api/brands')
+        const token = localStorage.getItem('token');
+        if (!token) return;
+
+        getMyVouchersApi()
+            .then((res) => {
+                const list = Array.isArray(res.data) ? res.data : [];
+                const ids = list
+                    .map((item) => Number(item.voucher_id || item.voucher?.id))
+                    .filter(Boolean);
+                setSavedVoucherIds(new Set(ids));
+            })
+            .catch(() => {});
+    }, []);
+
+    useEffect(() => {
+        fetch(`${API_URL}/brands`)
             .then(res => res.json())
             .then(data => setBrands(data))
             .catch(err => console.log(err));
@@ -63,10 +231,11 @@ function Home() {
             localStorage.getItem('api_token') ||
             localStorage.getItem('auth_token');
 
-        fetch('https://ellybeauty-api.onrender.com/api/recommendations?limit=90', {
+        fetch(buildLocalizedApiUrl('/recommendations?limit=90', currentLanguage), {
+            cache: 'no-store',
             headers: {
                 'Accept': 'application/json',
-                'Accept-Language': language,
+                'Accept-Language': currentLanguage,
                 ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
             },
         })
@@ -84,7 +253,7 @@ function Home() {
                 console.log('Lỗi lấy gợi ý sản phẩm:', err);
                 setRecommendedProducts([]);
             });
-    }, [language]);
+    }, [currentLanguage]);
     useEffect(() => {
         const timer = setInterval(() => setCurrentTime(new Date().getTime()), 1000);
         return () => clearInterval(timer);
@@ -108,6 +277,67 @@ function Home() {
         }
         const minOrder = parseInt(voucher.min_order_value || 0).toLocaleString('vi-VN');
         return `Giảm ${parseInt(voucher.discount_value).toLocaleString('vi-VN')}đ cho hóa đơn từ ${minOrder}đ`;
+    };
+
+
+    const openVoucherDetail = async (voucher) => {
+        setSelectedVoucher(voucher);
+
+        try {
+            const res = await getVoucherDetailApi(voucher.id);
+            const detail = res.data?.data || res.data?.voucherDetail || res.data?.voucher;
+            if (detail) setSelectedVoucher(detail);
+        } catch (error) {
+            console.error('LOAD VOUCHER DETAIL ERROR:', error);
+        }
+    };
+
+    const showVoucherMessage = (message) => {
+        setVoucherMessage(message);
+        window.clearTimeout(window.__ellyVoucherMessageTimer);
+        window.__ellyVoucherMessageTimer = window.setTimeout(
+            () => setVoucherMessage(''),
+            3000
+        );
+    };
+
+    const handleSaveVoucher = async (event, voucher) => {
+        event.stopPropagation();
+
+        if (!localStorage.getItem('token')) {
+            navigate('/login', {
+                state: {
+                    message: 'Vui lòng đăng nhập để lưu mã giảm giá.',
+                    from: '/',
+                },
+            });
+            return;
+        }
+
+        if (savedVoucherIds.has(Number(voucher.id))) {
+            showVoucherMessage('Mã giảm giá này đã được lưu trước đó.');
+            return;
+        }
+
+        try {
+            setSavingVoucherId(voucher.id);
+            const res = await saveVoucherApi(voucher.id);
+            setSavedVoucherIds((current) => {
+                const next = new Set(current);
+                next.add(Number(voucher.id));
+                return next;
+            });
+            showVoucherMessage(
+                res.data?.message || 'Đã lưu mã giảm giá vào Mã giảm giá của tôi.'
+            );
+        } catch (error) {
+            showVoucherMessage(
+                error.response?.data?.message
+                || 'Không thể lưu mã giảm giá. Vui lòng thử lại.'
+            );
+        } finally {
+            setSavingVoucherId(null);
+        }
     };
 
     // Badge giảm giá % hiển thị ở góc ảnh sản phẩm
@@ -224,8 +454,8 @@ function Home() {
                             Da sáng khoẻ, rạng ngời với các sản phẩm được bác sĩ da liễu tin dùng.
                         </p>
                         <div className="hero-actions">
-                            <Link to="/skin-test" className="hero-btn primary">{h.skin_test}</Link>
-                            <Link to="/lipstick-test" className="hero-btn outline">{h.lipstick_test}</Link>
+                            <Link to="/skin-test" className="hero-btn primary">{homeText.skin_test}</Link>
+                            <Link to="/lipstick-test" className="hero-btn outline">{homeText.lipstick_test}</Link>
                         </div>
                     </div>
 
@@ -237,24 +467,56 @@ function Home() {
                 {/* ===== VOUCHER 2 Ô LỚN ===== */}
                 <section className="voucher-section">
                     <div className="voucher-grid">
-                        {Array.isArray(vouchers) && vouchers.slice(0, 2).map(voucher => (
-                            <div className="voucher-banner" key={voucher.id}>
-                                <div className="voucher-banner-info">
-                                    <h2>MÃ: {voucher.code}</h2>
-                                    <p>{getVoucherText(voucher)}</p>
-                                </div>
-                                <button className="voucher-save-btn">{v.save}</button>
-                            </div>
-                        ))}
+                        {Array.isArray(vouchers) && vouchers.slice(0, 2).map((voucher) => {
+                            const isSaved = savedVoucherIds.has(Number(voucher.id));
+                            const isSaving = Number(savingVoucherId) === Number(voucher.id);
+
+                            return (
+                                <article
+                                    className="voucher-banner"
+                                    key={voucher.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => openVoucherDetail(voucher)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            openVoucherDetail(voucher);
+                                        }
+                                    }}
+                                >
+                                    <div className="voucher-banner-info">
+                                        <h2>MÃ: {voucher.code}</h2>
+                                        <p>{getVoucherText(voucher)}</p>
+                                        <small>Nhấn vào voucher để xem chi tiết</small>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        className={`voucher-save-btn ${isSaved ? 'saved' : ''}`}
+                                        disabled={isSaving}
+                                        onClick={(event) => handleSaveVoucher(event, voucher)}
+                                    >
+                                        {isSaving ? 'Đang lưu...' : isSaved ? 'Đã lưu' : voucherText.save}
+                                    </button>
+                                </article>
+                            );
+                        })}
                     </div>
+
+                    {voucherMessage && (
+                        <div className="voucher-home-message" role="status">
+                            {voucherMessage}
+                        </div>
+                    )}
                 </section>
 
                 {/* ===== FLASH SALE ===== */}
                 <section className="flash-sale-section">
                     <div className="flash-sale-head">
-                        <h2 className="flash-sale-title">{h.flash_sale}</h2>
+                        <h2 className="flash-sale-title">{homeText.flash_sale}</h2>
                         <Link to="/products/flashsale" className="see-all-link">
-                            {h.see_all}
+                            {homeText.see_all}
                         </Link>
                     </div>
 
@@ -262,10 +524,10 @@ function Home() {
                         const timer = calculateTimeLeft(products[0].promotions[0].end_date);
                         return (
                             <div className="countdown">
-                                <div className="time-box"><span>{timer.days}</span><small>{h.days}</small></div>
-                                <div className="time-box"><span>{timer.hours}</span><small>{h.hours}</small></div>
-                                <div className="time-box"><span>{timer.minutes}</span><small>{h.minutes}</small></div>
-                                <div className="time-box"><span>{timer.seconds}</span><small>{h.seconds}</small></div>
+                                <div className="time-box"><span>{timer.days}</span><small>{homeText.days}</small></div>
+                                <div className="time-box"><span>{timer.hours}</span><small>{homeText.hours}</small></div>
+                                <div className="time-box"><span>{timer.minutes}</span><small>{homeText.minutes}</small></div>
+                                <div className="time-box"><span>{timer.seconds}</span><small>{homeText.seconds}</small></div>
                             </div>
                         );
                     })()}
@@ -275,7 +537,7 @@ function Home() {
                             type="button"
                             className="nav-btn left"
                             onClick={() => scrollFlashSale(-1)}
-                            aria-label="Xem sản phẩm trước"
+                            aria-label={currentLanguage === 'en' ? 'Previous products' : 'Xem sản phẩm trước'}
                         >
                             ❮
                         </button>
@@ -301,14 +563,20 @@ function Home() {
                                                     src={product.images?.length > 0
                                                         ? product.images[0].image_url
                                                         : 'https://i.pinimg.com/736x/9d/25/23/9d2523bfcc3ac4b9274111b99e0e68ee.jpg'}
-                                                    alt={getField(product, 'name')}
+                                                    alt={getLocalizedField(product, 'name', currentLanguage)}
                                                 />
                                             </div>
                                             <div className="content">
                                                 {product.brand?.name && (
                                                     <span className="product-brand">{product.brand.name}</span>
                                                 )}
-                                                <h2>{getField(product, 'name')}</h2>
+                                                <h2>{getLocalizedField(product, 'name', currentLanguage)}</h2>
+                                                <RatingStars
+                                                    average={product.rating_avg}
+                                                    count={product.rating_count}
+                                                    size="sm"
+                                                    className="product-card-rating"
+                                                />
                                                 <div className="price-row">
                                                     <span className="price-now">{finalPrice.toLocaleString('vi-VN')}đ</span>
                                                     {promotion && (
@@ -327,7 +595,7 @@ function Home() {
                                                     className="buy-btn"
                                                     onClick={(e) => { e.preventDefault(); navigate(`/products/${product.id}`); }}
                                                 >
-                                                    {h.buy_now}
+                                                    {homeText.buy_now}
                                                 </button>
                                             </div>
                                         </div>
@@ -340,7 +608,7 @@ function Home() {
                             type="button"
                             className="nav-btn right"
                             onClick={() => scrollFlashSale(1)}
-                            aria-label="Xem sản phẩm tiếp theo"
+                            aria-label={currentLanguage === 'en' ? 'Next products' : 'Xem sản phẩm tiếp theo'}
                         >
                             ❯
                         </button>
@@ -350,7 +618,7 @@ function Home() {
                 {/* ===== DANH MỤC HOT ===== */}
                 <section className="section-block">
                     <div className="section-header">
-                        <h2>{h.hot_categories}</h2>
+                        <h2>{homeText.hot_categories}</h2>
                     </div>
 
                     <div className="category-circle-grid">
@@ -364,12 +632,12 @@ function Home() {
                                     >
                                         <div className="category-circle">
                                             {child.image ? (
-                                                <img src={child.image} alt={getField(child, 'name')} />
+                                                <img src={child.image} alt={getLocalizedField(child, 'name', currentLanguage)} />
                                             ) : (
                                                 <span>{categoryIcons[index % categoryIcons.length]}</span>
                                             )}
                                         </div>
-                                        <span className="category-circle-name">{getField(child, 'name')}</span>
+                                        <span className="category-circle-name">{getLocalizedField(child, 'name', currentLanguage)}</span>
                                     </Link>
                                 ))
                             )}
@@ -379,7 +647,7 @@ function Home() {
                 {/* ===== THƯƠNG HIỆU NỔI BẬT ===== */}
                 <section className="section-block brand-section">
                     <div className="section-header">
-                        <h2>{h.featured_brands}</h2>
+                        <h2>{homeText.featured_brands}</h2>
                     </div>
 
                     <div className="brand-slider-wrap">
@@ -387,7 +655,7 @@ function Home() {
                             type="button"
                             className="nav-btn brand-nav-btn left"
                             onClick={() => scrollBrands(-1)}
-                            aria-label="Xem thương hiệu trước"
+                            aria-label={currentLanguage === 'en' ? 'Previous brands' : 'Xem thương hiệu trước'}
                         >
                             ❮
                         </button>
@@ -416,7 +684,7 @@ function Home() {
                             type="button"
                             className="nav-btn brand-nav-btn right"
                             onClick={() => scrollBrands(1)}
-                            aria-label="Xem thương hiệu tiếp theo"
+                            aria-label={currentLanguage === 'en' ? 'Next brands' : 'Xem thương hiệu tiếp theo'}
                         >
                             ❯
                         </button>
@@ -426,7 +694,7 @@ function Home() {
                 {Array.isArray(recommendedProducts) && recommendedProducts.length > 0 && (
                     <section className="section-block recommendation-section">
                         <div className="section-header">
-                            <h2>Gợi ý của bạn</h2>
+                            <h2>{currentLanguage === 'en' ? 'Recommended for you' : 'Gợi ý của bạn'}</h2>
                         </div>
 
                         <div className="recommendation-grid">
@@ -449,7 +717,7 @@ function Home() {
 
                                                 <img
                                                     src={getProductImage(product)}
-                                                    alt={getField(product, 'name')}
+                                                    alt={getLocalizedField(product, 'name', currentLanguage)}
                                                 />
                                             </div>
 
@@ -460,7 +728,14 @@ function Home() {
                                                     </span>
                                                 )}
 
-                                                <h2>{getField(product, 'name')}</h2>
+                                                <h2>{getLocalizedField(product, 'name', currentLanguage)}</h2>
+
+                                                <RatingStars
+                                                    average={product.rating_avg}
+                                                    count={product.rating_count}
+                                                    size="sm"
+                                                    className="product-card-rating"
+                                                />
 
                                                 <div className="price-row">
                                                     <span className="price-now">
@@ -491,7 +766,7 @@ function Home() {
                                                         navigate(`/products/${product.id}`);
                                                     }}
                                                 >
-                                                    {h.buy_now}
+                                                    {homeText.buy_now}
                                                 </button>
                                             </div>
                                         </div>
@@ -540,8 +815,8 @@ function Home() {
                 {/* ===== TẠI SAO CHỌN CHÚNG TÔI ===== */}
                 <div className="why-choose-us">
                     <div className="section-header">
-                        <h2>{h.why_us}</h2>
-                        <p>{h.why_us_sub}</p>
+                        <h2>{homeText.why_us}</h2>
+                        <p>{homeText.why_us_sub}</p>
                     </div>
                     <div className="why-grid">
                         <div className="why-card">
@@ -550,8 +825,8 @@ function Home() {
                                     <path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z" />
                                 </svg>
                             </div>
-                            <h3>{h.why_authentic}</h3>
-                            <p>{h.why_authentic_desc}</p>
+                            <h3>{homeText.why_authentic}</h3>
+                            <p>{homeText.why_authentic_desc}</p>
                         </div>
                         <div className="why-card">
                             <div className="why-icon">
@@ -562,8 +837,8 @@ function Home() {
                                     <circle cx="17.5" cy="18" r="1.8" />
                                 </svg>
                             </div>
-                            <h3>{h.why_ship}</h3>
-                            <p>{h.why_ship_desc}</p>
+                            <h3>{homeText.why_ship}</h3>
+                            <p>{homeText.why_ship_desc}</p>
                         </div>
                         <div className="why-card">
                             <div className="why-icon">
@@ -572,8 +847,8 @@ function Home() {
                                     <circle cx="8" cy="8" r="1.3" />
                                 </svg>
                             </div>
-                            <h3>{h.why_promo}</h3>
-                            <p>{h.why_promo_desc}</p>
+                            <h3>{homeText.why_promo}</h3>
+                            <p>{homeText.why_promo_desc}</p>
                         </div>
                         <div className="why-card">
                             <div className="why-icon">
@@ -584,12 +859,21 @@ function Home() {
                                     <rect x="17" y="11" width="4" height="6" rx="1.5" />
                                 </svg>
                             </div>
-                            <h3>{h.why_support}</h3>
-                            <p>{h.why_support_desc}</p>
+                            <h3>{homeText.why_support}</h3>
+                            <p>{homeText.why_support_desc}</p>
                         </div>
                     </div>
                 </div>
             </main>
+
+            <VoucherDetailModal
+                voucher={selectedVoucher}
+                onClose={() => setSelectedVoucher(null)}
+                onUseNow={(voucher) => {
+                    setSelectedVoucher(null);
+                    navigate(`/voucher/${voucher.id}/products`);
+                }}
+            />
 
             <Footer />
         </>

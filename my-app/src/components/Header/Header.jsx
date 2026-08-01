@@ -1,9 +1,8 @@
 import './Header.css';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import LanguageSwitcher from '../LanguageSwitcher';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useLocalizedField } from '../../hooks/useLocalizedField';
 import { requestLogout } from '../../services/authApi';
 import { useNavigate } from "react-router-dom";
 import {
@@ -15,10 +14,106 @@ import {
 
 import { fetchCart } from "../../services/cartService";
 
+
+const API_URL = (
+    import.meta.env.VITE_API_URL
+    || 'http://127.0.0.1:8000/api'
+).replace(/\/+$/, '');
+
+const normalizeLanguage = (value) => (
+    String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
+);
+
+/**
+ * Đồng bộ ngôn ngữ dữ liệu với chính bộ bản dịch đang hiển thị.
+ *
+ * Một số phiên bản useTranslation trả về `t` đã đổi sang VI nhưng biến
+ * `language` vẫn giữ EN. Khi đó chữ cố định là tiếng Việt, còn API và
+ * name/name_en vẫn bị chọn theo tiếng Anh. Ưu tiên nhận diện từ `t` để
+ * navbar, danh mục và sản phẩm luôn dùng cùng một ngôn ngữ.
+ */
+const resolveCurrentLanguage = (language, translations) => {
+    const header = translations?.header || {};
+    const productLabel = String(
+        header.product
+        || header.products
+        || ''
+    ).trim().toLowerCase();
+
+    if (
+        productLabel === 'sản phẩm'
+        || productLabel === 'san pham'
+    ) {
+        return 'vi';
+    }
+
+    if (
+        productLabel === 'product'
+        || productLabel === 'products'
+    ) {
+        return 'en';
+    }
+
+    return normalizeLanguage(language);
+};
+
+const buildLocalizedApiUrl = (path, language) => {
+    const separator = path.includes('?') ? '&' : '?';
+
+    return `${API_URL}${path}${separator}lang=${encodeURIComponent(language)}`;
+};
+
+/**
+ * Chọn đúng trường dữ liệu theo ngôn ngữ hiện tại.
+ * Hỗ trợ cả 3 kiểu dữ liệu thường gặp:
+ * - name / name_en
+ * - name_vi / name_en
+ * - translations.vi.name / translations.en.name
+ */
+const getLocalizedField = (item, field, language) => {
+    if (!item) return '';
+
+    const currentLanguage = normalizeLanguage(language);
+    const nestedValue = item?.translations?.[currentLanguage]?.[field];
+
+    if (typeof nestedValue === 'string' && nestedValue.trim()) {
+        return nestedValue.trim();
+    }
+
+    const candidates = currentLanguage === 'en'
+        ? [
+            `${field}_en`,
+            `${field}En`,
+            field,
+            `original_${field}`,
+            `${field}_original`,
+            `${field}_vi`,
+            `${field}Vi`,
+        ]
+        : [
+            `${field}_vi`,
+            `${field}Vi`,
+            `original_${field}`,
+            `${field}_original`,
+            field,
+            `${field}_en`,
+            `${field}En`,
+        ];
+
+    for (const key of candidates) {
+        const value = item?.[key];
+        if (value !== null && value !== undefined && String(value).trim()) {
+            return String(value).trim();
+        }
+    }
+
+    return '';
+};
+
 function Header() {
     const [menu, setMenu] = useState([]);
     const { t, language } = useTranslation();
-    const { getField } = useLocalizedField();
+    const currentLanguage = resolveCurrentLanguage(language, t);
     const [openAccount, setOpenAccount] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [openMobileCat, setOpenMobileCat] = useState(null);
@@ -31,9 +126,37 @@ function Header() {
     const [user, setUser] = useState(getUserFromStorage);
     const [searchKeyword, setSearchKeyword] = useState("");
     const navigate = useNavigate();
+    const location = useLocation();
+    const headerLabels = {
+        product:
+            t?.header?.product
+            || t?.header?.products
+            || (currentLanguage === 'en' ? 'Products' : 'Sản phẩm'),
+        promotions:
+            t?.header?.promotions
+            || (currentLanguage === 'en' ? 'Promotions' : 'Khuyến mãi'),
+        contact:
+            t?.header?.contact
+            || (currentLanguage === 'en' ? 'Contact' : 'Liên hệ'),
+        about:
+            t?.header?.about
+            || (currentLanguage === 'en' ? 'About' : 'Giới thiệu'),
+        searchPlaceholder:
+            t?.header?.search_placeholder
+            || t?.header?.search
+            || (currentLanguage === 'en' ? 'Search products...' : 'Tìm kiếm sản phẩm...'),
+        account:
+            t?.header?.account
+            || t?.header?.my_account
+            || (currentLanguage === 'en' ? 'Account' : 'Tài khoản'),
+        cart:
+            t?.header?.cart
+            || (currentLanguage === 'en' ? 'Cart' : 'Giỏ hàng'),
+    };
     const [suggestions, setSuggestions] = useState([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
     const searchWrapRef = useRef(null);
+    const accountWrapRef = useRef(null);
     const getCartItemsFromResponse = (res) => {
         if (Array.isArray(res)) return res;
 
@@ -83,7 +206,7 @@ function Header() {
 
         setShowSuggestions(false);
         setMobileOpen(false);
-        saveSearchHistory(searchKeyword);
+        saveSearchHistory(keyword);
 
         navigate(`/products/search/${encodeURIComponent(keyword)}`);
     };
@@ -97,11 +220,12 @@ function Header() {
             localStorage.getItem('api_token') ||
             localStorage.getItem('auth_token');
 
-        fetch('https://ellybeauty-api.onrender.com/api/recommendations/search', {
+        fetch(buildLocalizedApiUrl('/recommendations/search', currentLanguage), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
+                'Accept-Language': currentLanguage,
                 ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
             },
             body: JSON.stringify({
@@ -136,10 +260,12 @@ function Header() {
         if (!token) return;
 
         try {
-            const res = await fetch('https://ellybeauty-api.onrender.com/api/auth/me', {
+            const res = await fetch(buildLocalizedApiUrl('/auth/me', currentLanguage), {
+                cache: 'no-store',
                 headers: {
                     Authorization: `Bearer ${token}`,
                     Accept: 'application/json',
+                    'Accept-Language': currentLanguage,
                 },
             });
 
@@ -161,7 +287,14 @@ function Header() {
 
         const timer = setTimeout(() => {
             fetch(
-                `https://ellybeauty-api.onrender.com/api/products/suggestions/${encodeURIComponent(keyword)}`
+                buildLocalizedApiUrl(`/products/suggestions/${encodeURIComponent(keyword)}`, currentLanguage),
+                {
+                    cache: 'no-store',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Accept-Language': currentLanguage,
+                    },
+                }
             )
                 .then((res) => res.json())
                 .then((data) => {
@@ -171,15 +304,25 @@ function Header() {
         }, 300);
 
         return () => clearTimeout(timer);
-    }, [searchKeyword]);
+    }, [searchKeyword, currentLanguage]);
     useEffect(() => {
-        fetch('https://ellybeauty-api.onrender.com/api/menu', {
-            headers: { 'Accept-Language': language },
+        fetch(buildLocalizedApiUrl('/menu', currentLanguage), {
+            cache: 'no-store',
+            headers: {
+                'Accept': 'application/json',
+                'Accept-Language': currentLanguage,
+            },
         })
             .then(res => res.json())
-            .then(data => setMenu(data))
+            .then(data => {
+                const list = Array.isArray(data)
+                    ? data
+                    : (Array.isArray(data?.data) ? data.data : []);
+
+                setMenu(list);
+            })
             .catch(() => { });
-    }, [language]);
+    }, [currentLanguage]);
 
     useEffect(() => {
         const updateUser = () => {
@@ -203,6 +346,13 @@ function Header() {
                 !searchWrapRef.current.contains(e.target)
             ) {
                 setShowSuggestions(false);
+            }
+
+            if (
+                accountWrapRef.current &&
+                !accountWrapRef.current.contains(e.target)
+            ) {
+                setOpenAccount(false);
             }
         };
 
@@ -235,11 +385,45 @@ function Header() {
         };
     }, []);
 
-    // Khoá scroll trang khi menu mobile đang mở
+    // Khoá scroll trang khi menu mobile đang mở và tự đóng khi đổi route/kích thước.
     useEffect(() => {
-        document.body.style.overflow = mobileOpen ? 'hidden' : '';
-        return () => { document.body.style.overflow = ''; };
+        const mediaQuery = window.matchMedia('(max-width: 1024px)');
+        const closeOnDesktop = (event) => {
+            if (!event.matches) setMobileOpen(false);
+        };
+        const closeOnEscape = (event) => {
+            if (event.key === 'Escape') setMobileOpen(false);
+        };
+
+        document.body.style.overflow = mobileOpen && mediaQuery.matches ? 'hidden' : '';
+        mediaQuery.addEventListener?.('change', closeOnDesktop);
+        document.addEventListener('keydown', closeOnEscape);
+
+        return () => {
+            document.body.style.overflow = '';
+            mediaQuery.removeEventListener?.('change', closeOnDesktop);
+            document.removeEventListener('keydown', closeOnEscape);
+        };
     }, [mobileOpen]);
+
+    useEffect(() => {
+        setMobileOpen(false);
+        setOpenMobileCat(null);
+        setOpenAccount(false);
+    }, [location.pathname]);
+
+    const handleAccountToggle = () => {
+        const isCompactProfilePage =
+            location.pathname.startsWith('/profile')
+            && window.matchMedia('(max-width: 900px)').matches;
+
+        if (isCompactProfilePage) {
+            setOpenAccount(false);
+            return;
+        }
+
+        setOpenAccount((current) => !current);
+    };
 
     const canShowSuggestions =
         showSuggestions &&
@@ -251,7 +435,7 @@ function Header() {
     };
 
     return (
-        <header className="header">
+        <header className={`header ${location.pathname.startsWith('/profile') ? 'header-profile-page' : ''}`}>
             <div className="header-main">
 
                 <div className="header-left">
@@ -279,7 +463,7 @@ function Header() {
                                     to={`/products/category/${category.id}`}
                                     className="nav-link"
                                 >
-                                    {getField(category, 'name')}
+                                    {getLocalizedField(category, 'name', currentLanguage)}
                                 </Link>
 
                                 {category.children?.length > 0 && (
@@ -289,7 +473,7 @@ function Header() {
                                                 {/* Nhấn danh mục con: chỉ hiển thị sản phẩm
                                                     thuộc danh mục con đã chọn. */}
                                                 <Link to={`/products/category/${child.id}`}>
-                                                    {getField(child, 'name')}
+                                                    {getLocalizedField(child, 'name', currentLanguage)}
                                                 </Link>
                                             </li>
                                         ))}
@@ -299,11 +483,11 @@ function Header() {
                         ))}
 
                         <Link to="/products/all" className="nav-link">
-                            {t.header.product}
+                            {headerLabels.product}
                         </Link>
-                        <a href="#" className="nav-link">{t.header.promotions}</a>
-                        <a href="#" className="nav-link">{t.header.contact}</a>
-                        <a href="#" className="nav-link">{t.header.about}</a>
+                        <Link to="/promotions" className="nav-link">{headerLabels.promotions}</Link>
+                        <Link to="/contact" className="nav-link">{headerLabels.contact}</Link>
+                        <Link to="/about" className="nav-link">{headerLabels.about}</Link>
                     </nav>
                 </div>
 
@@ -311,7 +495,7 @@ function Header() {
                     <input
                         className="search-input"
                         type="text"
-                        placeholder={t.header.search_placeholder}
+                        placeholder={headerLabels.searchPlaceholder}
                         value={searchKeyword}
                         onChange={(e) => {
                             setSearchKeyword(e.target.value);
@@ -352,15 +536,24 @@ function Header() {
                                     key={`suggestion-${index}`}
                                     className="suggestion-item"
                                     onMouseDown={() => {
-                                        setSearchKeyword(item.text);
+                                        setSearchKeyword(
+                                            getLocalizedField(item, 'text', currentLanguage)
+                                            || getLocalizedField(item, 'name', currentLanguage)
+                                        );
                                         setShowSuggestions(false);
-                                        handleSearch(item.text);
+                                        handleSearch(
+                                            getLocalizedField(item, 'text', currentLanguage)
+                                            || getLocalizedField(item, 'name', currentLanguage)
+                                        );
                                     }}
                                 >
                                     <span className="suggestion-icon">🔍</span>
 
                                     <div className="suggestion-content">
-                                        <span className="suggestion-title">{item.text}</span>
+                                        <span className="suggestion-title">
+                                            {getLocalizedField(item, 'text', currentLanguage)
+                                                || getLocalizedField(item, 'name', currentLanguage)}
+                                        </span>
                                     </div>
                                 </div>
                             ))}
@@ -373,7 +566,7 @@ function Header() {
                     <LanguageSwitcher />
 
                     {!user ? (
-                        <Link to="/login" className="header-btn" aria-label={t.header.account}>
+                        <Link to="/login" className="header-btn" aria-label={headerLabels.account}>
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
                                 stroke="currentColor" strokeWidth="1.5">
                                 <circle cx="12" cy="8" r="4" />
@@ -381,10 +574,10 @@ function Header() {
                             </svg>
                         </Link>
                     ) : (
-                        <div className="account-dropdown">
+                        <div className="account-dropdown" ref={accountWrapRef}>
                             <button
                                 className="avatar-btn"
-                                onClick={() => setOpenAccount(!openAccount)}
+                                onClick={handleAccountToggle}
                             >
                                 {user?.avatar ? (
                                     <img
@@ -433,7 +626,7 @@ function Header() {
                     )}
 
                     <div className="cart-wrap">
-                        <Link to="/cart" className="header-btn" aria-label={t.header.cart}>
+                        <Link to="/cart" className="header-btn" aria-label={headerLabels.cart}>
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
                                 stroke="currentColor" strokeWidth="1.5">
                                 <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
@@ -488,13 +681,13 @@ function Header() {
                                     }}
                                     style={{ flex: 1 }}
                                 >
-                                    {getField(category, 'name')}
+                                    {getLocalizedField(category, 'name', currentLanguage)}
                                 </Link>
 
                                 {category.children?.length > 0 && (
                                     <button
                                         type="button"
-                                        aria-label={`Mở danh mục ${getField(category, 'name')}`}
+                                        aria-label={`Mở danh mục ${getLocalizedField(category, 'name', currentLanguage)}`}
                                         onClick={(e) => {
                                             e.preventDefault();
                                             e.stopPropagation();
@@ -524,7 +717,7 @@ function Header() {
                                                     setOpenMobileCat(null);
                                                 }}
                                             >
-                                                {getField(child, 'name')}
+                                                {getLocalizedField(child, 'name', currentLanguage)}
                                             </Link>
                                         </li>
                                     ))}
@@ -536,13 +729,18 @@ function Header() {
                     <div className="mobile-nav-divider" />
 
                     <li>
-                        <a href="#" onClick={() => setMobileOpen(false)}>{t.header.promotions}</a>
+                        <Link to="/products/all" onClick={() => setMobileOpen(false)}>
+                            {headerLabels.product}
+                        </Link>
                     </li>
                     <li>
-                        <a href="#" onClick={() => setMobileOpen(false)}>{t.header.contact}</a>
+                        <Link to="/promotions" onClick={() => setMobileOpen(false)}>{headerLabels.promotions}</Link>
                     </li>
                     <li>
-                        <a href="#" onClick={() => setMobileOpen(false)}>{t.header.about}</a>
+                        <Link to="/contact" onClick={() => setMobileOpen(false)}>{headerLabels.contact}</Link>
+                    </li>
+                    <li>
+                        <Link to="/about" onClick={() => setMobileOpen(false)}>{headerLabels.about}</Link>
                     </li>
                 </ul>
             </div>

@@ -24,9 +24,13 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png'];
 
 const emptyAddForm = {
     tenSP: '',
+    tenSP_en: '',
     danhMuc: '',
     thuongHieu: '',
     moTa: '',
+    moTaNgan: '',
+    thanhPhan: '',
+    huongDan: '',
     giaBan: '',
     soLuong: '',
     trangThai: 'active',
@@ -37,10 +41,14 @@ const emptyAddForm = {
 const emptyEditForm = {
     productId: '',
     name: '',
+    name_en: '',
     image: null,
     category: '',
     brand: '',
     description: '',
+    short_description: '',
+    ingredients: '',
+    usage: '',
     price: '',
     quantity: '',
     status: 'active',
@@ -117,11 +125,6 @@ export default function Products() {
         return list;
     };
 
-    /**
-     * Sơ đồ Thêm sản phẩm:
-     * 2. loadProductPage()
-     * Controller: ProductController@loadProductPage
-     */
     const loadProductPage = async () => {
         setLoading(true);
         setError('');
@@ -139,25 +142,20 @@ export default function Products() {
         }
     };
 
-    /** Sơ đồ Thêm sản phẩm: 3. getCategories() */
+
     const getCategories = async () => {
         const data = await adminFetch('/admin/products/categories');
         setCategories(data.categories || []);
         return data.categories || [];
     };
 
-    /** Sơ đồ Thêm sản phẩm: 3. getBrands() */
     const getBrands = async () => {
         const data = await adminFetch('/admin/products/brands');
         setBrands(data.brands || []);
         return data.brands || [];
     };
 
-    /**
-     * Sơ đồ Xem sản phẩm:
-     * 2. getProductList()
-     * Controller: ProductController@getProductList
-     */
+
     const getProductList = async () => {
         setLoading(true);
         setError('');
@@ -173,11 +171,7 @@ export default function Products() {
         }
     };
 
-    /**
-     * Sơ đồ Xem/Cập nhật sản phẩm:
-     * getProductDetail(productId)
-     * Controller: ProductController@getProductDetail
-     */
+
     const getProductDetail = async (productId, mode = 'view') => {
         setBusyId(productId);
         try {
@@ -189,10 +183,14 @@ export default function Products() {
                 setEditForm({
                     productId: product.raw_id || productId,
                     name: product.name || '',
+                    name_en: product.name_en || '',
                     image: null,
                     category: product.category_id || '',
                     brand: product.brand_id || '',
                     description: product.description || '',
+                    short_description: product.short_description || '',
+                    ingredients: product.ingredients || '',
+                    usage: product.usage || '',
                     price: product.price_value ?? parseMoney(product.price),
                     quantity: product.quantity ?? product.stock ?? 0,
                     status: product.status || 'active',
@@ -210,11 +208,7 @@ export default function Products() {
         }
     };
 
-    /**
-     * Sơ đồ Tìm kiếm sản phẩm:
-     * 4. searchProduct(keyword)
-     * Controller: ProductController@searchProduct
-     */
+
     const searchProduct = async (keyword) => {
         const text = String(keyword || '').trim();
 
@@ -248,16 +242,13 @@ export default function Products() {
         const keyword = search.toLowerCase();
         return (
             (p.name || '').toLowerCase().includes(keyword) ||
+            
             (p.sku || '').toLowerCase().includes(keyword) ||
             (p.category || '').toLowerCase().includes(keyword) ||
             (p.brand || '').toLowerCase().includes(keyword)
         );
     }), [products, search]);
 
-    /**
-     * Sơ đồ Thêm sản phẩm:
-     * 9. validateImages(images)
-     */
     const validateImages = (images) => {
         const imageList = Array.from(images || []);
 
@@ -292,11 +283,20 @@ export default function Products() {
         return true;
     };
 
-    /**
-     * Sơ đồ Thêm sản phẩm:
-     * 17. submitProduct(tenSP, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
-     */
-    const submitProduct = async (tenSP, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe) => {
+
+    const submitProduct = async (
+        tenSP,
+        tenSP_en,
+        danhMuc,
+        thuongHieu,
+        moTa,
+        giaBan,
+        soLuong,
+        trangThai,
+        images,
+        bienThe,
+        detail = {}
+    ) => {
         const hasRequiredEmpty = [tenSP, danhMuc, thuongHieu, giaBan, soLuong, trangThai]
             .some((value) => value === null || value === undefined || String(value).trim() === '');
 
@@ -311,9 +311,13 @@ export default function Products() {
         try {
             const formData = new FormData();
             formData.append('tenSP', tenSP);
+            formData.append('tenSP_en', tenSP_en?.trim() || '');
             formData.append('danhMuc', danhMuc);
             formData.append('thuongHieu', thuongHieu);
             formData.append('moTa', moTa || '');
+            formData.append('moTaNgan', detail.short_description || '');
+            formData.append('thanhPhan', detail.ingredients || '');
+            formData.append('huongDan', detail.usage || '');
             formData.append('giaBan', giaBan);
             formData.append('soLuong', soLuong);
             formData.append('trangThai', trangThai);
@@ -339,11 +343,8 @@ export default function Products() {
         }
     };
 
-    /**
-     * Sơ đồ Cập nhật sản phẩm:
-     * 9. submitUpdateProduct(productId, name, image, category, brand, description, price, quantity, status)
-     */
-    const submitUpdateProduct = async (productId, name, image, category, brand, description, price, quantity, status, options = {}) => {
+
+    const submitUpdateProduct = async (productId, name, name_en, image, category, brand, description, price, quantity, status, options = {}) => {
         const hasRequiredEmpty = [productId, name, category, brand, price, quantity, status]
             .some((value) => value === null || value === undefined || String(value).trim() === '');
 
@@ -356,9 +357,26 @@ export default function Products() {
         try {
             const formData = new FormData();
             formData.append('name', name);
+            formData.append('name_en', name_en?.trim() || '');
             formData.append('category', category);
             formData.append('brand', brand);
             formData.append('description', description || '');
+
+            if (options.detail) {
+                formData.append(
+                    'short_description',
+                    options.detail.short_description || ''
+                );
+                formData.append(
+                    'ingredients',
+                    options.detail.ingredients || ''
+                );
+                formData.append(
+                    'usage',
+                    options.detail.usage || ''
+                );
+            }
+
             formData.append('price', price);
             formData.append('quantity', quantity);
             formData.append('status', status);
@@ -386,10 +404,6 @@ export default function Products() {
         }
     };
 
-    /**
-     * Sơ đồ Xóa sản phẩm:
-     * 2. requestDeleteProduct(productId)
-     */
     const requestDeleteProduct = async (productId) => {
         setBusyId(productId);
         try {
@@ -404,10 +418,7 @@ export default function Products() {
         }
     };
 
-    /**
-     * Sơ đồ Xóa sản phẩm:
-     * 8. confirmDeleteProduct(productId)
-     */
+
     const confirmDeleteProduct = async (productId) => {
         if (!productId) return false;
 
@@ -434,10 +445,58 @@ export default function Products() {
         }
     };
 
-    const handleImageChange = (e) => {
-        const images = Array.from(e.target.files || []);
-        setAddForm((form) => ({ ...form, images }));
-        validateImages(images);
+    const handleImageChange = (event) => {
+        const selectedFiles = Array.from(event.target.files || []);
+
+        const allowedMimeTypes = [
+            'image/jpeg',
+            'image/png',
+        ];
+
+        const allowedExtensions = [
+            'jpg',
+            'jpeg',
+            'png',
+        ];
+
+        const validFiles = [];
+        const invalidFiles = [];
+
+        selectedFiles.forEach((file) => {
+            const extension = file.name
+                .split('.')
+                .pop()
+                ?.toLowerCase();
+
+            const validMimeType = allowedMimeTypes.includes(
+                file.type.toLowerCase()
+            );
+
+            const validExtension = allowedExtensions.includes(extension);
+
+            const validSize = file.size <= 5 * 1024 * 1024;
+
+            if ((validMimeType || validExtension) && validSize) {
+                validFiles.push(file);
+            } else {
+                invalidFiles.push(file);
+            }
+        });
+
+        if (invalidFiles.length > 0) {
+            setImageError(
+                'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG, JPEG hoặc PNG, tối đa 5MB.'
+            );
+            return;
+        }
+
+        if (validFiles.length > 9) {
+            setImageError('Chỉ được chọn tối đa 9 ảnh.');
+            return;
+        }
+
+        setImageError('');
+        setImages(validFiles);
     };
 
     const openAddProduct = async () => {
@@ -461,7 +520,7 @@ export default function Products() {
         const ok = await submitUpdateProduct(
             product.raw_id,
             product.name,
-            null,
+            product.name_en,
             product.category_id,
             product.brand_id,
             product.description || '',
@@ -481,22 +540,27 @@ export default function Products() {
     const submitEdit = () => submitUpdateProduct(
         editForm.productId,
         editForm.name,
+        editForm.name_en,
         editForm.image,
         editForm.category,
         editForm.brand,
         editForm.description,
         editForm.price,
         editForm.quantity,
-        editForm.status
+        editForm.status,
+        {
+            detail: {
+                short_description: editForm.short_description,
+                ingredients: editForm.ingredients,
+                usage: editForm.usage,
+            },
+        }
     );
 
     return (
         <>
             <ToastContainer />
 
-            <div className="ap-stats-grid">
-                {stats.map((s) => <StatCard key={s.id} stat={s} />)}
-            </div>
 
             <div className="ap-toolbar">
                 <div className="ap-search">
@@ -530,6 +594,7 @@ export default function Products() {
                                 <th>ID</th>
                                 <th>Ảnh</th>
                                 <th>Tên sản phẩm</th>
+                                
                                 <th>Thương hiệu</th>
                                 <th>Giá</th>
                                 <th>Tồn kho</th>
@@ -602,6 +667,7 @@ export default function Products() {
                                 disabled={busyId === 'new-product'}
                                 onClick={() => submitProduct(
                                     addForm.tenSP,
+                                    addForm.tenSP_en,
                                     addForm.danhMuc,
                                     addForm.thuongHieu,
                                     addForm.moTa,
@@ -609,7 +675,12 @@ export default function Products() {
                                     addForm.soLuong,
                                     addForm.trangThai,
                                     addForm.images,
-                                    addForm.bienThe
+                                    addForm.bienThe,
+                                    {
+                                        short_description: addForm.moTaNgan,
+                                        ingredients: addForm.thanhPhan,
+                                        usage: addForm.huongDan,
+                                    }
                                 )}
                             >
                                 Lưu
@@ -624,6 +695,14 @@ export default function Products() {
                                 value={addForm.tenSP}
                                 onChange={(e) => setAddForm((form) => ({ ...form, tenSP: e.target.value }))}
                                 placeholder="Nhập tên sản phẩm"
+                            />
+                        </div>
+                        <div className="ap-form-row">
+                            <label>Tên sản phẩm (Tiếng Anh) *</label>
+                            <input
+                                value={addForm.tenSP_en}
+                                onChange={(e) => setAddForm((form) => ({ ...form, tenSP_en: e.target.value }))}
+                                placeholder="Nhập tên sản phẩm (Tiếng Anh)"
                             />
                         </div>
                         <div className="ap-form-row">
@@ -683,13 +762,44 @@ export default function Products() {
                     </div>
 
                     <div className="ap-form-row">
-                        <label>Mô tả</label>
+                        <label>Mô tả đầy đủ</label>
                         <textarea
-                            rows="4"
+                            rows="5"
                             value={addForm.moTa}
                             onChange={(e) => setAddForm((form) => ({ ...form, moTa: e.target.value }))}
-                            placeholder="Nhập mô tả sản phẩm"
+                            placeholder="Nhập công dụng và mô tả chi tiết của sản phẩm"
                         />
+                    </div>
+
+                    <div className="ap-form-row">
+                        <label>Mô tả ngắn</label>
+                        <textarea
+                            rows="3"
+                            value={addForm.moTaNgan}
+                            onChange={(e) => setAddForm((form) => ({ ...form, moTaNgan: e.target.value }))}
+                            placeholder="Nội dung ngắn hiển thị cạnh giá sản phẩm"
+                        />
+                    </div>
+
+                    <div className="ap-form-grid">
+                        <div className="ap-form-row">
+                            <label>Thành phần</label>
+                            <textarea
+                                rows="6"
+                                value={addForm.thanhPhan}
+                                onChange={(e) => setAddForm((form) => ({ ...form, thanhPhan: e.target.value }))}
+                                placeholder="Mỗi thành phần hoặc nhóm thành phần có thể nhập trên một dòng"
+                            />
+                        </div>
+                        <div className="ap-form-row">
+                            <label>Hướng dẫn sử dụng</label>
+                            <textarea
+                                rows="6"
+                                value={addForm.huongDan}
+                                onChange={(e) => setAddForm((form) => ({ ...form, huongDan: e.target.value }))}
+                                placeholder="Nhập từng bước sử dụng sản phẩm"
+                            />
+                        </div>
                     </div>
 
                     <div className="ap-form-row">
@@ -742,6 +852,10 @@ export default function Products() {
                             <div className="value">{viewProduct.name}</div>
                         </div>
                         <div className="ap-detail-item">
+                            <div className="label">Tên (Tiếng Anh)</div>
+                            <div className="value">{viewProduct.name_en || '—'}</div>
+                        </div>
+                        <div className="ap-detail-item">
                             <div className="label">Ảnh</div>
                             <div className="value">{viewProduct.image ? 'Có ảnh' : 'Chưa có ảnh'}</div>
                         </div>
@@ -769,6 +883,12 @@ export default function Products() {
                     <div className="ap-form-row">
                         <label>Mô tả</label>
                         <div className="ap-modal-text-box">{viewProduct.description || '—'}</div>
+                        <div className="ap-modal-section-title">Mô tả ngắn</div>
+                        <div className="ap-modal-text-box">{viewProduct.short_description || '—'}</div>
+                        <div className="ap-modal-section-title">Thành phần</div>
+                        <div className="ap-modal-text-box">{viewProduct.ingredients || '—'}</div>
+                        <div className="ap-modal-section-title">Hướng dẫn sử dụng</div>
+                        <div className="ap-modal-text-box">{viewProduct.usage || '—'}</div>
                     </div>
                 </Modal>
             )}
@@ -788,6 +908,10 @@ export default function Products() {
                         <div className="ap-form-row">
                             <label>Tên sản phẩm *</label>
                             <input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} />
+                        </div>
+                        <div className="ap-form-row">
+                            <label>Tên sản phẩm (Tiếng Anh) *</label>
+                            <input value={editForm.name_en} onChange={(e) => setEditForm((f) => ({ ...f, name_en: e.target.value }))} />
                         </div>
                         <div className="ap-form-row">
                             <label>Ảnh mới</label>
@@ -832,8 +956,40 @@ export default function Products() {
                         </div>
                     </div>
                     <div className="ap-form-row">
-                        <label>Mô tả</label>
-                        <textarea rows="4" value={editForm.description} onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))} />
+                        <label>Mô tả đầy đủ</label>
+                        <textarea
+                            rows="5"
+                            value={editForm.description}
+                            onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                        />
+                    </div>
+
+                    <div className="ap-form-row">
+                        <label>Mô tả ngắn</label>
+                        <textarea
+                            rows="3"
+                            value={editForm.short_description}
+                            onChange={(e) => setEditForm((f) => ({ ...f, short_description: e.target.value }))}
+                        />
+                    </div>
+
+                    <div className="ap-form-grid">
+                        <div className="ap-form-row">
+                            <label>Thành phần</label>
+                            <textarea
+                                rows="6"
+                                value={editForm.ingredients}
+                                onChange={(e) => setEditForm((f) => ({ ...f, ingredients: e.target.value }))}
+                            />
+                        </div>
+                        <div className="ap-form-row">
+                            <label>Hướng dẫn sử dụng</label>
+                            <textarea
+                                rows="6"
+                                value={editForm.usage}
+                                onChange={(e) => setEditForm((f) => ({ ...f, usage: e.target.value }))}
+                            />
+                        </div>
                     </div>
                 </Modal>
             )}
@@ -850,7 +1006,7 @@ export default function Products() {
                     )}
                 >
                     <p>Bạn có chắc muốn xoá <strong>{deleteProduct.name}</strong>?</p>
-                    <p className="ap-modal-note">Nếu sản phẩm đã nằm trong đơn hàng, hệ thống sẽ chuyển sang trạng thái Không hoạt động thay vì xóa khỏi database.</p>
+                    
                 </Modal>
             )}
         </>

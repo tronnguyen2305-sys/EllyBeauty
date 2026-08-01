@@ -6,8 +6,92 @@ import { useToast } from '../components/useToast';
 
 const STATUS_MAP = {
     active: { label: 'Đang áp dụng', cls: 'green' },
+    upcoming: { label: 'Sắp áp dụng', cls: 'blue' },
     expired: { label: 'Hết hạn', cls: 'red' },
+    exhausted: { label: 'Hết lượt', cls: 'yellow' },
     disabled: { label: 'Tạm ngưng', cls: 'gray' },
+};
+
+const formatMoney = (value) => `${new Intl.NumberFormat('vi-VN').format(Number(value || 0))}đ`;
+
+const toDateTimeLocal = (value) => {
+    if (!value) return '';
+
+    const normalized = String(value).trim().replace(' ', 'T');
+    const match = normalized.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    return match ? `${match[1]}T${match[2]}` : '';
+};
+
+const formatDateVN = (value) => {
+    const localValue = toDateTimeLocal(value);
+    if (!localValue) return '—';
+
+    const [year, month, day] = localValue.slice(0, 10).split('-');
+    return `${day}/${month}/${year}`;
+};
+
+const normalizeBoolean = (value, fallback = true) => {
+    if (value === undefined || value === null || value === '') return fallback;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value === 1;
+
+    const normalized = String(value).trim().toLowerCase();
+    if (['1', 'true', 'active', 'enabled', 'hoạt động', 'đang áp dụng'].includes(normalized)) return true;
+    if (['0', 'false', 'inactive', 'disabled', 'không hoạt động', 'tạm ngưng'].includes(normalized)) return false;
+    return fallback;
+};
+
+/**
+ * Chuẩn hoá dữ liệu để giao diện vẫn hiển thị đúng khi API cũ trả về
+ * bản ghi database thô (status = 0/1) thay vì dữ liệu đã format.
+ */
+const normalizeCoupon = (coupon = {}) => {
+    const quantity = Number(coupon.quantity || 0);
+    const usedCount = Number(coupon.used_count || 0);
+    const startInput = coupon.start_input || toDateTimeLocal(coupon.start_date);
+    const expireInput = coupon.expire_input || toDateTimeLocal(coupon.expired_at);
+
+    const configuredActive = normalizeBoolean(
+        coupon.configured_active ?? coupon.active_flag ?? coupon.is_active ?? coupon.status,
+        true
+    );
+
+    let status = String(coupon.status ?? '').toLowerCase();
+    if (!STATUS_MAP[status]) {
+        const now = Date.now();
+        const startTime = startInput ? new Date(startInput).getTime() : null;
+        const expireTime = expireInput ? new Date(expireInput).getTime() : null;
+
+        if (!configuredActive) status = 'disabled';
+        else if (expireTime && expireTime < now) status = 'expired';
+        else if (startTime && startTime > now) status = 'upcoming';
+        else if (quantity > 0 && usedCount >= quantity) status = 'exhausted';
+        else status = 'active';
+    }
+
+    const discountType = coupon.discount_type || 'fixed';
+    const discountValue = Number(coupon.discount_value || 0);
+    const minOrderValue = Number(coupon.min_order_value || 0);
+
+    return {
+        ...coupon,
+        discount_type: discountType,
+        discount_value: discountValue,
+        min_order_value: minOrderValue,
+        quantity,
+        used_count: usedCount,
+        start_input: startInput,
+        expire_input: expireInput,
+        active_flag: configuredActive,
+        configured_active: configuredActive,
+        is_active: configuredActive,
+        status,
+        type: coupon.type || (discountType === 'percent' ? 'Giảm %' : 'Giảm số tiền'),
+        value: coupon.value || (discountType === 'percent' ? `${discountValue}%` : formatMoney(discountValue)),
+        condition: coupon.condition || (minOrderValue > 0 ? `Đơn từ ${formatMoney(minOrderValue)}` : 'Không giới hạn'),
+        usage: coupon.usage || `${usedCount.toLocaleString('vi-VN')} / ${quantity > 0 ? quantity.toLocaleString('vi-VN') : '—'}`,
+        expire: coupon.expire || formatDateVN(expireInput),
+    };
 };
 
 const EMPTY_FORM = {
@@ -16,7 +100,7 @@ const EMPTY_FORM = {
     discount_value: '',
     min_order_value: 0,
     max_discount_value: '',
-    quantity: 0,
+    quantity: 1,
     start_date: '',
     expired_at: '',
     description: '',
@@ -37,9 +121,14 @@ export default function Coupons() {
 
     const loadCoupons = () => {
         setLoading(true);
+        setError('');
+
         adminFetch('/admin/coupons')
-            .then((data) => setCoupons(data.coupons || data.vouchers || data.data || []))
-            .catch((err) => setError(err.message))
+            .then((data) => {
+                const list = data.dsVoucher || data.coupons || data.vouchers || data.data || [];
+                setCoupons(Array.isArray(list) ? list.map(normalizeCoupon) : []);
+            })
+            .catch((err) => setError(err.message || 'Không thể tải danh sách mã giảm giá.'))
             .finally(() => setLoading(false));
     };
 
@@ -59,23 +148,45 @@ export default function Coupons() {
         setForm(EMPTY_FORM);
     };
 
-    const openEdit = (c) => {
+    const openEdit = (coupon) => {
+        const c = normalizeCoupon(coupon);
         setEditItem(c);
         setForm({
             code: c.code || '',
             discount_type: c.discount_type || 'fixed',
-            discount_value: c.discount_value || '',
-            min_order_value: c.min_order_value || 0,
+            discount_value: c.discount_value ?? '',
+            min_order_value: c.min_order_value ?? 0,
             max_discount_value: c.max_discount_value ?? '',
-            quantity: c.quantity || 0,
-            start_date: c.start_input || '',
-            expired_at: c.expire_input || '',
+            quantity: c.quantity || 1,
+            start_date: c.start_input || toDateTimeLocal(c.start_date),
+            expired_at: c.expire_input || toDateTimeLocal(c.expired_at),
             description: c.description || '',
-            is_active: c.active_flag !== false,
+            is_active: normalizeBoolean(c.configured_active ?? c.active_flag ?? c.is_active, true),
         });
     };
 
+    const validateForm = () => {
+        if (!form.code.trim()) return 'Vui lòng nhập mã giảm giá.';
+        if (Number(form.discount_value) <= 0) return 'Giá trị giảm phải lớn hơn 0.';
+        if (form.discount_type === 'percent' && Number(form.discount_value) > 100) {
+            return 'Giá trị giảm phần trăm không được vượt quá 100.';
+        }
+        if (Number(form.quantity) < 1) return 'Số lượng phải lớn hơn 0.';
+        if (!form.start_date) return 'Vui lòng chọn ngày bắt đầu.';
+        if (!form.expired_at) return 'Vui lòng chọn hạn dùng.';
+        if (new Date(form.expired_at).getTime() < new Date(form.start_date).getTime()) {
+            return 'Hạn dùng phải lớn hơn hoặc bằng ngày bắt đầu.';
+        }
+        return '';
+    };
+
     const submitForm = async () => {
+        const validationMessage = validateForm();
+        if (validationMessage) {
+            showToast(validationMessage, 'error');
+            return;
+        }
+
         const isCreate = editItem?.mode === 'create';
         setBusyId(isCreate ? 'create' : editItem.id);
         try {
@@ -242,7 +353,7 @@ export default function Coupons() {
                         </div>
                         <div className="ap-form-row">
                             <label>Số lượng</label>
-                            <input type="number" min="0" value={form.quantity} onChange={(e) => setField('quantity', e.target.value)} />
+                            <input type="number" min="1" value={form.quantity} onChange={(e) => setField('quantity', e.target.value)} />
                         </div>
                         <div className="ap-form-row">
                             <label>Ngày bắt đầu</label>

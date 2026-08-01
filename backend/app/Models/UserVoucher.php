@@ -13,6 +13,14 @@ class UserVoucher extends Model
     public $incrementing = true;
 
     protected $keyType = 'int';
+
+    public $timestamps = false;
+    protected $casts = [
+        'is_used' => 'boolean',
+        'used_at' => 'datetime',
+        'received_at' => 'datetime',
+    ];
+
     protected $fillable = [
         'user_id',
         'voucher_id',

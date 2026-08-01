@@ -73,11 +73,205 @@ class AdminController extends Controller
             ->groupBy('order_id');
     }
 
-    private function orderStatusBreakdown(): array
+    private function dashboardFilter(Request $request): array
     {
-        $rows = DB::table('orders')
-            ->select('status', DB::raw('COUNT(*) as cnt'))
-            ->groupBy('status')
+        $type = (string) $request->query('filter_type', 'all');
+        if (!in_array($type, ['all', 'year', 'month', 'day'], true)) {
+            $type = 'all';
+        }
+
+        $now = Carbon::now(config('app.timezone', 'Asia/Ho_Chi_Minh'));
+        $year = (int) $request->query('year', $now->year);
+        $month = (int) $request->query('month', $now->month);
+
+        if ($year < 2000 || $year > 2100) {
+            $year = $now->year;
+        }
+        if ($month < 1 || $month > 12) {
+            $month = $now->month;
+        }
+
+        $start = null;
+        $end = null;
+        $label = 'Toàn bộ dữ liệu';
+
+        if ($type === 'year') {
+            $start = Carbon::create($year, 1, 1, 0, 0, 0, $now->timezone)->startOfYear();
+            $end = $start->copy()->endOfYear();
+            $label = 'Năm ' . $year;
+        } elseif ($type === 'month') {
+            $start = Carbon::create($year, $month, 1, 0, 0, 0, $now->timezone)->startOfMonth();
+            $end = $start->copy()->endOfMonth();
+            $label = 'Tháng ' . str_pad((string) $month, 2, '0', STR_PAD_LEFT) . '/' . $year;
+        } elseif ($type === 'day') {
+            try {
+                $selectedDate = Carbon::createFromFormat('Y-m-d', (string) $request->query('date', $now->format('Y-m-d')), $now->timezone);
+            } catch (\Throwable $e) {
+                $selectedDate = $now->copy();
+            }
+
+            $start = $selectedDate->copy()->startOfDay();
+            $end = $selectedDate->copy()->endOfDay();
+            $year = $selectedDate->year;
+            $month = $selectedDate->month;
+            $label = 'Ngày ' . $selectedDate->format('d/m/Y');
+        }
+
+        return [
+            'type' => $type,
+            'year' => $year,
+            'month' => $month,
+            'date' => $type === 'day' ? $start?->format('Y-m-d') : null,
+            'start' => $start,
+            'end' => $end,
+            'label' => $label,
+        ];
+    }
+
+    private function applyDashboardDateFilter($query, string $column, array $filter)
+    {
+        if ($filter['start'] && $filter['end']) {
+            $query->whereBetween($column, [
+                $filter['start']->format('Y-m-d H:i:s'),
+                $filter['end']->format('Y-m-d H:i:s'),
+            ]);
+        }
+
+        return $query;
+    }
+
+    private function dashboardYears(): array
+    {
+        $nowYear = Carbon::now(config('app.timezone', 'Asia/Ho_Chi_Minh'))->year;
+        $firstDate = DB::table('orders')->whereNotNull('created_at')->min('created_at');
+        $lastDate = DB::table('orders')->whereNotNull('created_at')->max('created_at');
+
+        $firstYear = $firstDate ? Carbon::parse($firstDate)->year : $nowYear;
+        $lastYear = $lastDate ? Carbon::parse($lastDate)->year : $nowYear;
+        $firstYear = min($firstYear, $nowYear);
+        $lastYear = max($lastYear, $nowYear);
+
+        return range($lastYear, $firstYear);
+    }
+
+    private function revenueChart(array $filter): array
+    {
+        $query = DB::table('payments as p')
+            ->join('orders as o', 'o.id', '=', 'p.order_id')
+            ->whereIn('p.status', ['paid', 'success'])
+            ->whereNotNull('o.created_at')
+            ->select('o.created_at as revenue_date', 'p.amount');
+
+        $this->applyDashboardDateFilter($query, 'o.created_at', $filter);
+        $rows = $query->orderBy('o.created_at')->get();
+
+        $timezone = config('app.timezone', 'Asia/Ho_Chi_Minh');
+        $now = Carbon::now($timezone);
+        $points = [];
+        $title = 'Doanh thu theo tháng';
+        $granularity = 'month';
+
+        if ($filter['type'] === 'day') {
+            $granularity = 'hour';
+            $title = 'Doanh thu theo giờ';
+            for ($hour = 0; $hour < 24; $hour += 3) {
+                $key = str_pad((string) $hour, 2, '0', STR_PAD_LEFT);
+                $points[$key] = [
+                    'key' => $key,
+                    'label' => $key . ':00',
+                    'revenue' => 0.0,
+                ];
+            }
+
+            foreach ($rows as $row) {
+                $date = Carbon::parse($row->revenue_date, $timezone);
+                $bucket = intdiv($date->hour, 3) * 3;
+                $key = str_pad((string) $bucket, 2, '0', STR_PAD_LEFT);
+                if (isset($points[$key])) {
+                    $points[$key]['revenue'] += (float) $row->amount;
+                }
+            }
+        } elseif ($filter['type'] === 'month') {
+            $granularity = 'day';
+            $title = 'Doanh thu theo ngày';
+            $monthStart = Carbon::create($filter['year'], $filter['month'], 1, 0, 0, 0, $timezone)->startOfMonth();
+            for ($day = 1; $day <= $monthStart->daysInMonth; $day++) {
+                $key = str_pad((string) $day, 2, '0', STR_PAD_LEFT);
+                $points[$key] = [
+                    'key' => $key,
+                    'label' => $key . '/' . $monthStart->format('m'),
+                    'revenue' => 0.0,
+                ];
+            }
+
+            foreach ($rows as $row) {
+                $date = Carbon::parse($row->revenue_date, $timezone);
+                $key = $date->format('d');
+                if (isset($points[$key])) {
+                    $points[$key]['revenue'] += (float) $row->amount;
+                }
+            }
+        } else {
+            $start = null;
+            $end = null;
+
+            if ($filter['type'] === 'year') {
+                $start = Carbon::create($filter['year'], 1, 1, 0, 0, 0, $timezone)->startOfYear();
+                $end = $start->copy()->endOfYear();
+            } elseif ($rows->isNotEmpty()) {
+                $start = Carbon::parse($rows->first()->revenue_date, $timezone)->startOfMonth();
+                $end = Carbon::parse($rows->last()->revenue_date, $timezone)->startOfMonth();
+            } else {
+                $start = $now->copy()->startOfYear();
+                $end = $now->copy()->endOfYear()->startOfMonth();
+            }
+
+            $cursor = $start->copy()->startOfMonth();
+            $lastMonth = $end->copy()->startOfMonth();
+            while ($cursor->lte($lastMonth)) {
+                $key = $cursor->format('Y-m');
+                $points[$key] = [
+                    'key' => $key,
+                    'label' => $filter['type'] === 'year' ? 'T' . $cursor->format('n') : $cursor->format('m/Y'),
+                    'revenue' => 0.0,
+                ];
+                $cursor->addMonth();
+            }
+
+            foreach ($rows as $row) {
+                $date = Carbon::parse($row->revenue_date, $timezone);
+                $key = $date->format('Y-m');
+                if (isset($points[$key])) {
+                    $points[$key]['revenue'] += (float) $row->amount;
+                }
+            }
+        }
+
+        $data = array_values(array_map(function (array $point) {
+            $point['revenue'] = round($point['revenue'], 2);
+            $point['revenue_text'] = $this->money($point['revenue']);
+            return $point;
+        }, $points));
+
+        return [
+            'title' => $title,
+            'granularity' => $granularity,
+            'period_label' => $filter['label'],
+            'total' => array_sum(array_column($data, 'revenue')),
+            'total_text' => $this->money(array_sum(array_column($data, 'revenue'))),
+            'data' => $data,
+        ];
+    }
+
+    private function orderStatusBreakdown(array $filter): array
+    {
+        $query = DB::table('orders as o')
+            ->select('o.status', DB::raw('COUNT(*) as cnt'));
+
+        $this->applyDashboardDateFilter($query, 'o.created_at', $filter);
+
+        $rows = $query
+            ->groupBy('o.status')
             ->get();
 
         $buckets = ['processing' => 0, 'shipping' => 0, 'completed' => 0, 'cancelled' => 0];
@@ -117,18 +311,23 @@ class AdminController extends Controller
         return ['total' => $total, 'breakdown' => $result];
     }
 
-    private function bestSellingCategoryBreakdown(): array
+    private function bestSellingCategoryBreakdown(array $filter): array
     {
         $colors = ['#2952e3', '#16a34a', '#d99a1b', '#e0433d', '#7c3aed', '#0891b2', '#db2777'];
 
-        $rows = DB::table('order_items as oi')
+        $query = DB::table('order_items as oi')
+            ->join('orders as o', 'o.id', '=', 'oi.order_id')
             ->leftJoin('products as p', 'p.id', '=', 'oi.product_id')
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->select(
                 DB::raw('COALESCE(c.id, 0) as category_id'),
                 DB::raw("COALESCE(c.name, 'Chưa phân loại') as category_name"),
                 DB::raw('SUM(COALESCE(oi.quantity, 0)) as sold_qty')
-            )
+            );
+
+        $this->applyDashboardDateFilter($query, 'o.created_at', $filter);
+
+        $rows = $query
             ->groupBy('c.id', 'c.name')
             ->orderByDesc('sold_qty')
             ->limit(7)
@@ -169,8 +368,9 @@ class AdminController extends Controller
         ];
     }
 
-    public function dashboard(): JsonResponse
+    public function dashboard(Request $request): JsonResponse
     {
+        $filter = $this->dashboardFilter($request);
         $recentOrders = DB::table('orders as o')
             ->leftJoin('users as u', 'u.id', '=', 'o.user_id')
             ->select('o.id', 'o.order_code', 'o.shipping_name', 'u.name as user_name', 'o.created_at', 'o.total_amount', 'o.status')
@@ -267,8 +467,17 @@ class AdminController extends Controller
             'stats' => $this->stats(),
             'recent_orders' => $recentOrders,
             'top_products' => $topProducts,
-            'order_status' => $this->orderStatusBreakdown(),
-            'top_categories' => $this->bestSellingCategoryBreakdown(),
+            'order_status' => $this->orderStatusBreakdown($filter),
+            'top_categories' => $this->bestSellingCategoryBreakdown($filter),
+            'revenue_chart' => $this->revenueChart($filter),
+            'chart_filter' => [
+                'type' => $filter['type'],
+                'year' => $filter['year'],
+                'month' => $filter['month'],
+                'date' => $filter['date'],
+                'period_label' => $filter['label'],
+                'available_years' => $this->dashboardYears(),
+            ],
         ]);
     }
 

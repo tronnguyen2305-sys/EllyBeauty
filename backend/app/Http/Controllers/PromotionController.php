@@ -6,6 +6,7 @@ use App\Models\Promotion;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 class PromotionController extends Controller
@@ -171,14 +172,20 @@ class PromotionController extends Controller
             return $data;
         }
 
-        $promotionId = Promotion::insertPromotion($data);
-        $appliedCount = Promotion::applyPromotionToScope(
-            $promotionId,
-            $data['apply_scope'],
-            $data['scope_ids']
-        );
+        [$promotionId, $appliedCount, $promotion] = DB::transaction(function () use ($data) {
+            $promotionId = Promotion::insertPromotion($data);
+            $appliedCount = Promotion::applyPromotionToScope(
+                $promotionId,
+                $data['apply_scope'],
+                $data['scope_ids']
+            );
 
-        $promotion = Promotion::getPromotionById($promotionId);
+            return [
+                $promotionId,
+                $appliedCount,
+                Promotion::getPromotionById($promotionId),
+            ];
+        });
 
         return response()->json([
             'message' => 'Thêm chương trình khuyến mãi thành công',
@@ -206,24 +213,26 @@ class PromotionController extends Controller
             return $data;
         }
 
-        $promotion = Promotion::updatePromotion(
-            $promotionId,
-            $data['name'],
-            $data['discount_type'],
-            $data['discount_value'],
-            $data['start_date'],
-            $data['end_date'],
-            $data['apply_scope'],
-            $data['status']
-        );
+        $promotion = DB::transaction(function () use ($promotionId, $data) {
+            $updated = Promotion::updatePromotion(
+                $promotionId,
+                $data['name'],
+                $data['discount_type'],
+                $data['discount_value'],
+                $data['start_date'],
+                $data['end_date'],
+                $data['apply_scope'],
+                $data['status']
+            );
 
-        Promotion::applyPromotionToScope(
-            $promotionId,
-            $data['apply_scope'],
-            $data['scope_ids']
-        );
+            Promotion::applyPromotionToScope(
+                $promotionId,
+                $data['apply_scope'],
+                $data['scope_ids']
+            );
 
-        $promotion = Promotion::getPromotionById($promotionId) ?? $promotion;
+            return Promotion::getPromotionById($promotionId) ?? $updated;
+        });
 
         return response()->json([
             'message' => 'Cập nhật khuyến mãi thành công',
@@ -264,9 +273,11 @@ class PromotionController extends Controller
             return response()->json(['message' => 'Không tìm thấy khuyến mãi.'], 404);
         }
 
-        Promotion::removePromotionFromProducts($promotionId);
-        Promotion::deletePromotion($promotionId);
-        Promotion::restoreOriginalPrices($promotionId);
+        DB::transaction(function () use ($promotionId) {
+            Promotion::removePromotionFromProducts($promotionId);
+            Promotion::restoreOriginalPrices($promotionId);
+            Promotion::deletePromotion($promotionId);
+        });
 
         $dsPromotion = Promotion::getAllPromotion();
 
@@ -372,8 +383,10 @@ class PromotionController extends Controller
         $discountValue = $request->input('discountValue', $request->input('discount_value'));
         $startDate = $request->input('startDate', $request->input('start_date'));
         $endDate = $request->input('endDate', $request->input('end_date'));
+        // Mặc định "all" để tương thích với giao diện cũ không gửi phạm vi.
+        // Giao diện mới luôn gửi applyScope và scopeIds rõ ràng.
         $applyScope = $this->normalizeScopeType(
-            $request->input('applyScope', $request->input('apply_scope', $request->input('scopeType', 'product')))
+            $request->input('applyScope', $request->input('apply_scope', $request->input('scopeType', 'all')))
         );
         $status = $this->normalizeStatus((string) $request->input('status', 'active'));
         $scopeIds = $this->extractScopeIds($request, $applyScope);

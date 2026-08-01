@@ -1,0 +1,156 @@
+.elly-voucher-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(8, 25, 61, 0.58);
+    backdrop-filter: blur(4px);
+}
+
+.elly-voucher-modal {
+    position: relative;
+    width: min(620px, 100%);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    border-radius: 22px;
+    background: #fff;
+    box-shadow: 0 30px 80px rgba(7, 31, 82, 0.28);
+}
+
+.elly-voucher-modal-close {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    z-index: 2;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.elly-voucher-modal-header {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 28px 70px 28px 30px;
+    border-radius: 22px 22px 0 0;
+    background: linear-gradient(135deg, #173b89, #2456d8);
+    color: #fff;
+}
+
+.elly-voucher-modal-header span {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    opacity: 0.82;
+}
+
+.elly-voucher-modal-header strong {
+    font-size: 26px;
+    letter-spacing: 0.04em;
+}
+
+.elly-voucher-modal-body {
+    padding: 28px 30px 20px;
+}
+
+.elly-voucher-modal-body h2 {
+    margin: 0;
+    color: #0d337a;
+    font-size: 28px;
+}
+
+.elly-voucher-modal-description {
+    margin: 10px 0 24px;
+    color: #5e6c84;
+    line-height: 1.6;
+}
+
+.elly-voucher-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0;
+}
+
+.elly-voucher-detail-grid > div {
+    padding: 14px 16px;
+    border: 1px solid #dce7f8;
+    border-radius: 13px;
+    background: #f8fbff;
+}
+
+.elly-voucher-detail-grid dt {
+    margin-bottom: 6px;
+    color: #77849a;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.elly-voucher-detail-grid dd {
+    margin: 0;
+    color: #172b4d;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.45;
+}
+
+.elly-voucher-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 18px 30px 28px;
+}
+
+.elly-voucher-modal-actions button {
+    min-width: 118px;
+    height: 44px;
+    border-radius: 10px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.elly-voucher-modal-secondary {
+    border: 1px solid #cfdaed;
+    background: #fff;
+    color: #173b89;
+}
+
+.elly-voucher-modal-primary {
+    border: none;
+    background: #173b89;
+    color: #fff;
+}
+
+.elly-voucher-modal-primary:hover {
+    background: #0d2b68;
+}
+
+@media (max-width: 640px) {
+    .elly-voucher-detail-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .elly-voucher-modal-body,
+    .elly-voucher-modal-actions {
+        padding-left: 20px;
+        padding-right: 20px;
+    }
+
+    .elly-voucher-modal-actions {
+        flex-direction: column-reverse;
+    }
+
+    .elly-voucher-modal-actions button {
+        width: 100%;
+    }
+}

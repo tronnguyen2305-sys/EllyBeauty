@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import './LipstickTryOn.css';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
-import { fetchLipstickCatalog } from '../../services/Lipstickcatalogservice';
-import { analyzeLips } from '../../services/Liptryonservice';
+import CameraCaptureModal from '../../components/CameraCapture/CameraCaptureModal';
+import { fetchLipstickCatalog } from '../../services/lipstickCatalogService';
+import { analyzeLips } from '../../services/lipTryOnService';
 import { addToCart } from '../../services/cartService';
 import { increaseCartCount } from '../../services/cartEvents';
 
@@ -16,329 +17,71 @@ function formatPrice(value) {
     return `${Math.round(Number(value) || 0).toLocaleString('vi-VN')}đ`;
 }
 
-function clamp(value, min = 0, max = 255) {
-    return Math.max(min, Math.min(max, value));
-}
-
-function smoothStep(edge0, edge1, value) {
-    const denominator = Math.max(edge1 - edge0, 0.000001);
-    const x = Math.max(0, Math.min(1, (value - edge0) / denominator));
-    return x * x * (3 - 2 * x);
-}
-
-function hexToRgb(hexColor) {
-    const normalized = String(hexColor || '')
-        .trim()
-        .replace('#', '');
-
-    if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
-        throw new Error(`Mã màu son không hợp lệ: ${hexColor}`);
-    }
-
-    return {
-        r: parseInt(normalized.slice(0, 2), 16),
-        g: parseInt(normalized.slice(2, 4), 16),
-        b: parseInt(normalized.slice(4, 6), 16),
-    };
-}
-
-function loadCanvasImage(source) {
-    return new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(
-            new Error('Không thể tải ảnh để thử son.')
-        );
-        image.src = source;
-    });
-}
-
 /**
- * Phủ màu son theo soft mask.
- * Có tăng cường độ màu để các màu Taupe/Nude vẫn nhìn thấy rõ,
- * nhưng vẫn giữ độ sáng và nếp môi của ảnh gốc.
+ * Tô màu son lên đúng vùng môi (mask trắng/đen từ AI) bằng cách trộn màu
+ * (blend) theo cường độ mask, giữ lại chi tiết bóng/tối tự nhiên của ảnh gốc.
  */
-async function applyLipTint(
-    baseImageUrl,
-    maskDataUrl,
-    hexColor,
-    opacity = 0.58,
-    finish = 'tint',
-    glossStrength = 0
-) {
-    const [baseImage, maskImage] = await Promise.all([
-        loadCanvasImage(baseImageUrl),
-        loadCanvasImage(maskDataUrl),
-    ]);
+function applyLipTint(baseImageUrl, maskDataUrl, hexColor, opacity = 0.55) {
+    return new Promise((resolve, reject) => {
+        const baseImg = new Image();
+        const maskImg = new Image();
+        let loaded = 0;
 
-    const width = baseImage.naturalWidth;
-    const height = baseImage.naturalHeight;
+        const onBothLoaded = () => {
+            try {
+                const w = baseImg.naturalWidth;
+                const h = baseImg.naturalHeight;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(baseImg, 0, 0, w, h);
+                const baseData = ctx.getImageData(0, 0, w, h);
 
-    const context = canvas.getContext('2d', {
-        willReadFrequently: true,
-    });
+                const maskCanvas = document.createElement('canvas');
+                maskCanvas.width = w;
+                maskCanvas.height = h;
+                const mctx = maskCanvas.getContext('2d');
+                mctx.drawImage(maskImg, 0, 0, w, h);
+                const maskData = mctx.getImageData(0, 0, w, h);
 
-    if (!context) {
-        throw new Error('Trình duyệt không hỗ trợ Canvas 2D.');
-    }
+                const r = parseInt(hexColor.slice(1, 3), 16);
+                const g = parseInt(hexColor.slice(3, 5), 16);
+                const b = parseInt(hexColor.slice(5, 7), 16);
 
-    context.drawImage(baseImage, 0, 0, width, height);
+                for (let i = 0; i < baseData.data.length; i += 4) {
+                    // Mask là ảnh grayscale: 0 = không tô, 255 = vùng môi.
+                    const strength = (maskData.data[i] / 255) * opacity;
 
-    const imageData = context.getImageData(
-        0,
-        0,
-        width,
-        height
-    );
+                    if (strength > 0) {
+                        baseData.data[i] = baseData.data[i] * (1 - strength) + r * strength;
+                        baseData.data[i + 1] = baseData.data[i + 1] * (1 - strength) + g * strength;
+                        baseData.data[i + 2] = baseData.data[i + 2] * (1 - strength) + b * strength;
+                    }
+                }
 
-    const maskCanvas = document.createElement('canvas');
-    maskCanvas.width = width;
-    maskCanvas.height = height;
-
-    const maskContext = maskCanvas.getContext('2d', {
-        willReadFrequently: true,
-    });
-
-    if (!maskContext) {
-        throw new Error('Không thể tạo Canvas cho mask môi.');
-    }
-
-    /*
-     * Python đã trả soft mask. Blur rất nhẹ để viền không răng cưa,
-     * nhưng không blur quá mạnh vì sẽ làm màu tràn ra da.
-     */
-    maskContext.filter = 'blur(0.8px)';
-    maskContext.drawImage(maskImage, 0, 0, width, height);
-    maskContext.filter = 'none';
-
-    const maskData = maskContext.getImageData(
-        0,
-        0,
-        width,
-        height
-    );
-
-    const target = hexToRgb(hexColor);
-
-    /*
-     * Tăng saturation của mã màu khoảng 20%.
-     * Những màu nude/taupe thường gần màu môi thật nên nếu không tăng,
-     * kết quả rất khó nhìn thấy.
-     */
-    const targetGray =
-        0.2126 * target.r +
-        0.7152 * target.g +
-        0.0722 * target.b;
-
-    const saturationBoost = 1.20;
-
-    const boostedTarget = {
-        r: clamp(targetGray + (target.r - targetGray) * saturationBoost),
-        g: clamp(targetGray + (target.g - targetGray) * saturationBoost),
-        b: clamp(targetGray + (target.b - targetGray) * saturationBoost),
-    };
-
-    const settings = {
-        matte: {
-            opacityScale: 1.16,
-            textureRetention: 0.34,
-            highlightRetention: 0.30,
-        },
-        tint: {
-            opacityScale: 1.08,
-            textureRetention: 0.40,
-            highlightRetention: 0.48,
-        },
-        satin: {
-            opacityScale: 1.10,
-            textureRetention: 0.38,
-            highlightRetention: 0.62,
-        },
-        glossy: {
-            opacityScale: 0.98,
-            textureRetention: 0.44,
-            highlightRetention: 0.82,
-        },
-    };
-
-    const setting = settings[finish] || settings.tint;
-
-    /*
-     * Đảm bảo màu không bị quá nhạt.
-     * Database có thể lưu 0.38–0.52, nhưng khi hiển thị thử son,
-     * mức hiệu dụng tối thiểu là 0.58.
-     */
-    const requestedOpacity = Number(opacity);
-    const baseOpacity = Number.isFinite(requestedOpacity)
-        ? requestedOpacity
-        : 0.58;
-
-    const effectiveOpacity = Math.min(
-        0.82,
-        Math.max(0.58, baseOpacity * setting.opacityScale)
-    );
-
-    const pixels = imageData.data;
-    const maskPixels = maskData.data;
-
-    for (let index = 0; index < pixels.length; index += 4) {
-        const rawMask =
-            (
-                maskPixels[index] +
-                maskPixels[index + 1] +
-                maskPixels[index + 2]
-            ) / (3 * 255);
-
-        /*
-         * Soft mask thấp hơn 0.06 bị bỏ qua.
-         * Vùng chắc chắn là môi được tăng rõ hơn từ mốc 0.28.
-         */
-        const softMask = smoothStep(
-            0.06,
-            0.72,
-            rawMask
-        );
-
-        if (softMask <= 0.001) {
-            continue;
-        }
-
-        const originalR = pixels[index];
-        const originalG = pixels[index + 1];
-        const originalB = pixels[index + 2];
-
-        const originalLuminance =
-            0.2126 * originalR +
-            0.7152 * originalG +
-            0.0722 * originalB;
-
-        /*
-         * Giữ độ sáng tự nhiên của môi nhưng không làm màu bị bạc.
-         */
-        const brightnessScale =
-            0.48 +
-            0.72 * (originalLuminance / 255);
-
-        const coloredR = clamp(
-            boostedTarget.r * brightnessScale
-        );
-        const coloredG = clamp(
-            boostedTarget.g * brightnessScale
-        );
-        const coloredB = clamp(
-            boostedTarget.b * brightnessScale
-        );
-
-        const brightness = originalLuminance / 255;
-        const highlight = smoothStep(
-            0.66,
-            0.95,
-            brightness
-        );
-
-        /*
-         * Giữ một phần ảnh gốc để còn nếp môi.
-         */
-        const preserve =
-            setting.textureRetention +
-            highlight * setting.highlightRetention * 0.16;
-
-        const texturedR =
-            coloredR * (1 - preserve) +
-            originalR * preserve;
-        const texturedG =
-            coloredG * (1 - preserve) +
-            originalG * preserve;
-        const texturedB =
-            coloredB * (1 - preserve) +
-            originalB * preserve;
-
-        let alpha = softMask * effectiveOpacity;
-
-        /*
-         * Vùng highlight giảm độ phủ nhẹ để môi không thành mảng phẳng.
-         */
-        alpha *= (
-            1 -
-            highlight *
-            setting.highlightRetention *
-            0.24
-        );
-
-        alpha = Math.max(
-            0,
-            Math.min(0.84, alpha)
-        );
-
-        pixels[index] =
-            originalR * (1 - alpha) +
-            texturedR * alpha;
-
-        pixels[index + 1] =
-            originalG * (1 - alpha) +
-            texturedG * alpha;
-
-        pixels[index + 2] =
-            originalB * (1 - alpha) +
-            texturedB * alpha;
-    }
-
-    /*
-     * Thêm độ bóng tự nhiên cho finish glossy/satin.
-     */
-    if (
-        (finish === 'glossy' || finish === 'satin') &&
-        Number(glossStrength) > 0
-    ) {
-        const glossAlpha = Math.min(
-            finish === 'glossy' ? 0.18 : 0.10,
-            Number(glossStrength) * 0.18
-        );
-
-        for (let index = 0; index < pixels.length; index += 4) {
-            const maskStrength = maskPixels[index] / 255;
-
-            if (maskStrength <= 0.08) {
-                continue;
+                ctx.putImageData(baseData, 0, 0);
+                resolve(canvas.toDataURL('image/png'));
+            } catch (err) {
+                reject(err);
             }
+        };
 
-            const luminance =
-                (
-                    0.2126 * pixels[index] +
-                    0.7152 * pixels[index + 1] +
-                    0.0722 * pixels[index + 2]
-                ) / 255;
+        const handleLoad = () => {
+            loaded += 1;
+            if (loaded === 2) onBothLoaded();
+        };
 
-            const naturalHighlight =
-                smoothStep(0.62, 0.94, luminance);
-
-            const gloss =
-                maskStrength *
-                naturalHighlight *
-                glossAlpha;
-
-            pixels[index] =
-                pixels[index] * (1 - gloss) +
-                255 * gloss;
-            pixels[index + 1] =
-                pixels[index + 1] * (1 - gloss) +
-                250 * gloss;
-            pixels[index + 2] =
-                pixels[index + 2] * (1 - gloss) +
-                248 * gloss;
-        }
-    }
-
-    context.putImageData(imageData, 0, 0);
-
-    return canvas.toDataURL(
-        'image/jpeg',
-        0.95
-    );
+        baseImg.crossOrigin = 'anonymous';
+        maskImg.crossOrigin = 'anonymous';
+        baseImg.onload = handleLoad;
+        maskImg.onload = handleLoad;
+        baseImg.onerror = reject;
+        maskImg.onerror = reject;
+        baseImg.src = baseImageUrl;
+        maskImg.src = maskDataUrl;
+    });
 }
 
 function LipstickTryOn() {
@@ -355,6 +98,7 @@ function LipstickTryOn() {
 
     const [photo, setPhoto] = useState(null); // { file, url }
     const [photoError, setPhotoError] = useState('');
+    const [cameraOpen, setCameraOpen] = useState(false);
 
     const [arState, setArState] = useState('idle'); // idle | processing | done | error | no-photo
     const [arError, setArError] = useState('');
@@ -417,9 +161,6 @@ function LipstickTryOn() {
                     colorId: c.id,
                     colorName: c.color_name,
                     colorHex: c.color_hex,
-                    opacity: Number(c.opacity ?? 0.58),
-                    finish: c.finish || 'tint',
-                    glossStrength: Number(c.gloss_strength ?? 0),
                     productId: p.id,
                     productName: p.name,
                     brandName: p.brand_name,
@@ -455,37 +196,18 @@ function LipstickTryOn() {
     useEffect(() => {
         if (!lipMaskUrl || !photo || !selectedColorOption) return;
 
-        applyLipTint(
-            photo.url,
-            lipMaskUrl,
-            selectedColorOption.colorHex,
-            selectedColorOption.opacity,
-            selectedColorOption.finish,
-            selectedColorOption.glossStrength
-        )
+        applyLipTint(photo.url, lipMaskUrl, selectedColorOption.colorHex)
             .then(setResultImageUrl)
-            .catch((error) => {
-                console.error('LIP RENDER ERROR:', error);
-            });
+            .catch(() => {});
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [
-        selectedColorOption?.colorHex,
-        selectedColorOption?.opacity,
-        selectedColorOption?.finish,
-        selectedColorOption?.glossStrength,
-    ]);
+    }, [selectedColorOption?.colorHex]);
 
     // ---------- Chọn / chụp ảnh ----------
-    const openPicker = (useFrontCamera) => {
-        const input = fileInputRef.current;
-        if (!input) return;
-        if (useFrontCamera) input.setAttribute('capture', 'user');
-        else input.removeAttribute('capture');
-        input.click();
+    const openFilePicker = () => {
+        fileInputRef.current?.click();
     };
 
-    const handleFileChange = (event) => {
-        const file = event.target.files?.[0];
+    const setPhotoFromFile = (file) => {
         if (!file) return;
 
         setPhotoError('');
@@ -502,9 +224,20 @@ function LipstickTryOn() {
             return;
         }
 
-        if (photo?.url) URL.revokeObjectURL(photo.url);
+        setPhoto((prev) => {
+            if (prev?.url) URL.revokeObjectURL(prev.url);
+            return { file, url: URL.createObjectURL(file) };
+        });
+    };
 
-        setPhoto({ file, url: URL.createObjectURL(file) });
+    const handleFileChange = (event) => {
+        const file = event.target.files?.[0];
+        setPhotoFromFile(file);
+        event.target.value = '';
+    };
+
+    const handleCameraCapture = (file) => {
+        setPhotoFromFile(file);
     };
 
     useEffect(() => {
@@ -528,16 +261,7 @@ function LipstickTryOn() {
         try {
             const res = await analyzeLips(photo.file);
             const maskUrl = res.data.lip_mask_data_url;
-            console.log('LIP TRY-ON SETTINGS:', selectedColorOption);
-
-            const tintedUrl = await applyLipTint(
-                photo.url,
-                maskUrl,
-                selectedColorOption.colorHex,
-                selectedColorOption.opacity,
-                selectedColorOption.finish,
-                selectedColorOption.glossStrength
-            );
+            const tintedUrl = await applyLipTint(photo.url, maskUrl, selectedColorOption.colorHex);
 
             setLipMaskUrl(maskUrl);
             setResultImageUrl(tintedUrl);
@@ -655,7 +379,7 @@ function LipstickTryOn() {
                         <div className="lt-divider" />
 
                         <div className="lt-photo-actions">
-                            <button type="button" className="lt-btn" onClick={() => openPicker(true)}>
+                            <button type="button" className="lt-btn" onClick={() => setCameraOpen(true)}>
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                                     <path d="M4 8h3l1.6-2.4A1 1 0 0 1 9.4 5h5.2a1 1 0 0 1 .8.6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />
                                     <circle cx="12" cy="13" r="3.4" />
@@ -663,7 +387,7 @@ function LipstickTryOn() {
                                 Chụp ảnh
                             </button>
 
-                            <button type="button" className="lt-btn" onClick={() => openPicker(false)}>
+                            <button type="button" className="lt-btn" onClick={openFilePicker}>
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                                     <path d="M12 16V4M12 4 7.5 8.5M12 4l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
                                     <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" strokeLinecap="round" />
@@ -682,6 +406,13 @@ function LipstickTryOn() {
 
                         {photoError && <p className="lt-inline-error">{photoError}</p>}
                     </div>
+
+                    <CameraCaptureModal
+                        open={cameraOpen}
+                        title="Chụp ảnh khuôn mặt"
+                        onCapture={handleCameraCapture}
+                        onClose={() => setCameraOpen(false)}
+                    />
 
                     <div className="lt-tip-box">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">

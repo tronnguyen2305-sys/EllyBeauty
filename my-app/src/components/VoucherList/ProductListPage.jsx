@@ -5,12 +5,23 @@ import Header from "../Header/Header";
 import Footer from "../Footer/Footer";
 import { addToCart } from "../../services/cartService";
 import { increaseCartCount } from "../../services/cartEvents";
+import RatingStars from "../RatingStars/RatingStars";
 const PAGE_SIZE = 12;
+const API_URL = (
+    import.meta.env.VITE_API_URL
+    || 'http://127.0.0.1:8000/api'
+).replace(/\/+$/, '');
+const API_ORIGIN = API_URL.replace(/\/api$/, '');
 
 function ProductListPage({ type }) {
     const { value } = useParams();
     const [products, setProducts] = useState([]);
     const [allCategories, setAllCategories] = useState([]);
+    const [voucherInfo, setVoucherInfo] = useState(null);
+    const [promotionInfo, setPromotionInfo] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
+    const [filterOpen, setFilterOpen] = useState(false);
 
     // Filters – dùng Set để checkbox multi-select
     const [selectedBrands, setSelectedBrands] = useState(new Set());
@@ -25,58 +36,96 @@ function ProductListPage({ type }) {
 
     const getApiUrl = () => {
         if (type === "all") {
-            return "https://ellybeauty-api.onrender.com/api/products/all?per_page=100";
+            return `${API_URL}/products/all?per_page=100`;
         }
 
         if (type === "voucher") {
-            return `https://ellybeauty-api.onrender.com/api/vouchers/${value}/products`;
+            return `${API_URL}/vouchers/${value}/products`;
         }
 
         if (type === "flashsale") {
-            return "https://ellybeauty-api.onrender.com/api/flashsale/products";
+            return `${API_URL}/flashsale/products`;
+        }
+
+        if (type === "promotion") {
+            return `${API_URL}/promotions/${value}/products`;
         }
 
         if (type === "category") {
-            return `https://ellybeauty-api.onrender.com/api/categories/${value}/products`;
+            return `${API_URL}/categories/${value}/products`;
         }
 
         if (type === "brand") {
-            return `https://ellybeauty-api.onrender.com/api/brands/${value}/products`;
+            return `${API_URL}/brands/${value}/products`;
         }
 
         if (type === "search") {
-            return `https://ellybeauty-api.onrender.com/api/products/search/${value}`;
+            return `${API_URL}/products/search/${value}`;
         }
 
-        return "https://ellybeauty-api.onrender.com/api/products/all?per_page=100";
+        return `${API_URL}/products/all?per_page=100`;
     };
     const getPageTitle = () => {
         if (type === "flashsale") return "Flash Sale";
         if (type === "search") return `Kết quả tìm kiếm: "${value}"`;
-        return " ";
+        if (type === "promotion") {
+            return promotionInfo?.name
+                ? `Sản phẩm khuyến mãi: ${promotionInfo.name}`
+                : "Sản phẩm thuộc chương trình khuyến mãi";
+        }
+        if (type === "voucher") {
+            return voucherInfo?.code
+                ? `Sản phẩm áp dụng mã ${voucherInfo.code}`
+                : "Sản phẩm áp dụng voucher";
+        }
+        return "Tất cả sản phẩm";
     };
 
     useEffect(() => {
-        fetch(getApiUrl())
-            .then((res) => res.json())
-            .then((data) => {
-                const productData = Array.isArray(data) ? data : data.data || [];
-                setProducts(productData);
+        setLoading(true);
+        setLoadError('');
+        setVoucherInfo(null);
+        setPromotionInfo(null);
 
-                // Tính giá max từ dữ liệu thật để slider đúng tầm
-                const prices = productData.map((p) => Number(p.price) || 0);
+        fetch(getApiUrl())
+            .then(async (res) => {
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data?.message || 'Không tải được sản phẩm.');
+                }
+
+                return data;
+            })
+            .then((data) => {
+                const productData = Array.isArray(data)
+                    ? data
+                    : data.products || data.data || [];
+                const safeProductData = Array.isArray(productData)
+                    ? productData
+                    : [];
+
+                setProducts(safeProductData);
+                setVoucherInfo(type === 'voucher' ? data.voucher || null : null);
+                setPromotionInfo(type === 'promotion' ? data.promotion || null : null);
+
+                const prices = safeProductData.map((p) => Number(p.price) || 0);
                 const topPrice = prices.length ? Math.max(...prices) : 5000000;
                 const rounded = Math.ceil(topPrice / 500000) * 500000;
                 setMaxPrice(rounded);
                 setPriceRange(rounded);
-
                 setCurrentPage(1);
             })
-            .catch((err) => console.error(err));
+            .catch((err) => {
+                console.error(err);
+                setProducts([]);
+                setLoadError(err.message || 'Không tải được sản phẩm.');
+            })
+            .finally(() => setLoading(false));
     }, [type, value]);
 
     useEffect(() => {
-        fetch("https://ellybeauty-api.onrender.com/api/menu")
+        fetch(`${API_URL}/menu`)
             .then((res) => res.json())
             .then((data) => {
                 const menuData = Array.isArray(data) ? data : data.data || [];
@@ -87,6 +136,37 @@ function ProductListPage({ type }) {
             })
             .catch((err) => console.error(err));
     }, []);
+
+    useEffect(() => {
+        const mediaQuery = window.matchMedia('(max-width: 900px)');
+
+        const closeFilterOnDesktop = (event) => {
+            if (!event.matches) setFilterOpen(false);
+        };
+
+        const closeFilterOnEscape = (event) => {
+            if (event.key === 'Escape') setFilterOpen(false);
+        };
+
+        document.body.classList.toggle(
+            'product-filter-lock',
+            filterOpen && mediaQuery.matches
+        );
+
+        mediaQuery.addEventListener?.('change', closeFilterOnDesktop);
+        document.addEventListener('keydown', closeFilterOnEscape);
+
+        return () => {
+            document.body.classList.remove('product-filter-lock');
+            mediaQuery.removeEventListener?.('change', closeFilterOnDesktop);
+            document.removeEventListener('keydown', closeFilterOnEscape);
+        };
+    }, [filterOpen]);
+
+    useEffect(() => {
+        setFilterOpen(false);
+    }, [type, value]);
+
     /* ──── Helpers ──── */
     const getProductBrandId = (p) => String(p.brand_id || p.brand?.id || "");
     const getProductCategoryId = (p) => String(p.category_id || p.category?.id || "");
@@ -100,7 +180,7 @@ function ProductListPage({ type }) {
         const image = product.image || product.images?.[0]?.image_url || product.images?.[0]?.image;
         if (!image) return "/no-image.png";
         if (image.startsWith("http")) return image;
-        return `https://ellybeauty-api.onrender.com/storage/${image}`;
+        return `${API_ORIGIN}/storage/${String(image).replace(/^storage\//, "")}`;
     };
 
     const getFinalPrice = (product) => {
@@ -189,6 +269,12 @@ function ProductListPage({ type }) {
         setCurrentPage(1);
     };
 
+    const activeFilterCount =
+        selectedBrands.size
+        + selectedCategories.size
+        + (selectedRating ? 1 : 0)
+        + (priceRange < maxPrice ? 1 : 0);
+
     /* ──── Pagination numbers ──── */
     const pageNumbers = useMemo(() => {
         const nums = [];
@@ -215,15 +301,35 @@ function ProductListPage({ type }) {
         <>
             <Header />
 
-            <div className="voucher-product-page">
+            <div className={`voucher-product-page ${filterOpen ? 'filter-open' : ''}`}>
+                <button
+                    type="button"
+                    className={`product-filter-overlay ${filterOpen ? 'open' : ''}`}
+                    onClick={() => setFilterOpen(false)}
+                    aria-label="Đóng bộ lọc sản phẩm"
+                    tabIndex={filterOpen ? 0 : -1}
+                />
+
                 {/* ──────────── SIDEBAR ──────────── */}
-                <aside className="voucher-filter-sidebar">
+                <aside
+                    id="product-filter-drawer"
+                    className={`voucher-filter-sidebar ${filterOpen ? 'open' : ''}`}
+                    aria-label="Bộ lọc sản phẩm"
+                >
                     <div className="sidebar-header">
-                        <span className="sidebar-icon">☰</span>
-                        <div>
+                        <span className="sidebar-icon" aria-hidden="true">☰</span>
+                        <div className="sidebar-header-copy">
                             <h3>BỘ LỌC TÌM KIẾM</h3>
                             <p className="sidebar-sub">Tối ưu lựa chọn của bạn</p>
                         </div>
+                        <button
+                            type="button"
+                            className="filter-close-btn"
+                            onClick={() => setFilterOpen(false)}
+                            aria-label="Đóng bộ lọc"
+                        >
+                            ×
+                        </button>
                     </div>
 
                     {/* Danh mục */}
@@ -321,6 +427,14 @@ function ProductListPage({ type }) {
                     <button className="clear-filter-btn" onClick={clearFilters}>
                         Xóa bộ lọc
                     </button>
+
+                    <button
+                        type="button"
+                        className="filter-apply-btn"
+                        onClick={() => setFilterOpen(false)}
+                    >
+                        Xem {filteredProducts.length} sản phẩm
+                    </button>
                 </aside>
 
                 {/* ──────────── MAIN CONTENT ──────────── */}
@@ -333,6 +447,50 @@ function ProductListPage({ type }) {
                     </nav>
 
                     <h1 className="page-title">{getPageTitle()}</h1>
+
+                    {type === "voucher" && voucherInfo?.applicable_scope && (
+                        <p className="voucher-products-description">
+                            {voucherInfo.applicable_scope}
+                        </p>
+                    )}
+
+                    <div className="product-mobile-filter-bar">
+                        <button
+                            type="button"
+                            className="product-filter-toggle"
+                            onClick={() => setFilterOpen(true)}
+                            aria-controls="product-filter-drawer"
+                            aria-expanded={filterOpen}
+                        >
+                            <span className="filter-hamburger" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                            </span>
+                            <span>Bộ lọc tìm kiếm</span>
+                            {activeFilterCount > 0 && (
+                                <strong>{activeFilterCount}</strong>
+                            )}
+                        </button>
+                    </div>
+
+                    {loading && (
+                        <div className="voucher-products-state">
+                            Đang tải sản phẩm...
+                        </div>
+                    )}
+
+                    {!loading && loadError && (
+                        <div className="voucher-products-state error">
+                            {loadError}
+                        </div>
+                    )}
+
+                    {!loading && !loadError && products.length === 0 && (
+                        <div className="voucher-products-state">
+                            Chưa có sản phẩm nào được áp dụng voucher này.
+                        </div>
+                    )}
 
                     {/* Toolbar: đếm sản phẩm + sort */}
                     <div className="products-toolbar">
@@ -383,6 +541,13 @@ function ProductListPage({ type }) {
                                         <div className="content-name">
                                             <h2>{product.name}</h2>
                                         </div>
+
+                                        <RatingStars
+                                            average={product.rating_avg}
+                                            count={product.rating_count}
+                                            size="sm"
+                                            className="product-card-rating"
+                                        />
 
                                         <div className="price-row">
                                             <span className="price-now">

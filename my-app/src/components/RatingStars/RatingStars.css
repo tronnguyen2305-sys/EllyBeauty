@@ -1,0 +1,68 @@
+.rating-stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    line-height: 1;
+}
+
+.rating-stars-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+}
+
+.rating-star {
+    position: relative;
+    display: inline-block;
+}
+
+.rating-star-base {
+    color: #e2e5ec;
+}
+
+.rating-star-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: #f5a623;
+    pointer-events: none;
+}
+
+.rating-stars-value {
+    font-weight: 700;
+    color: #1f2937;
+}
+
+.rating-stars-count {
+    color: #8b93ad;
+    font-weight: 500;
+}
+
+/* ---------- Compact (dùng trong product-card) ---------- */
+.rating-stars--sm .rating-star,
+.rating-stars--sm .rating-star-base,
+.rating-stars--sm .rating-star-fill {
+    font-size: 13px;
+}
+
+.rating-stars--sm .rating-stars-value,
+.rating-stars--sm .rating-stars-count {
+    font-size: 12.5px;
+}
+
+/* ---------- Large (dùng trong khu vực đánh giá / chi tiết sản phẩm) ---------- */
+.rating-stars--lg .rating-star,
+.rating-stars--lg .rating-star-base,
+.rating-stars--lg .rating-star-fill {
+    font-size: 20px;
+}
+
+.rating-stars--lg .rating-stars-value {
+    font-size: 18px;
+}
+
+.rating-stars--lg .rating-stars-count {
+    font-size: 14px;
+}

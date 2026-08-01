@@ -232,7 +232,6 @@ export default function Orders() {
                                 <th>Mã đơn</th>
                                 <th>Khách hàng</th>
                                 <th>Ngày đặt</th>
-                                <th>Sản phẩm</th>
                                 <th>Tổng tiền</th>
                                 <th>Phương thức</th>
                                 <th>Thanh toán</th>
@@ -248,7 +247,6 @@ export default function Orders() {
                                     <td className="ap-id">{o.id}</td>
                                     <td className="ap-primary-cell">{o.customer}</td>
                                     <td>{o.date}</td>
-                                    <td className="ap-order-items-count">{o.items} SP</td>
                                     <td className="ap-price">{o.total}</td>
                                     <td><span className="ap-payment-method">{shortPaymentMethod(o.paymentMethod)}</span></td>
                                     <td>

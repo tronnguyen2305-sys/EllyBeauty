@@ -675,3 +675,78 @@ header.header {
     .header-main { flex-wrap: wrap; }
     .search-wrap { order: 3; width: 100%; max-width: 100%; flex-basis: 100%; }
 }
+/* Ở trang Profile trên tablet/mobile đã có menu tài khoản riêng.
+   Ẩn popover avatar để không che form và thanh menu Profile. */
+@media (max-width: 900px) {
+    .header-profile-page .account-menu {
+        display: none;
+    }
+
+    .header-profile-page .avatar-btn {
+        cursor: default;
+    }
+}
+
+@media (max-width: 480px) {
+    .account-menu {
+        right: -42px;
+        width: min(290px, calc(100vw - 24px));
+    }
+
+    .account-menu::before {
+        right: 58px;
+    }
+}
+
+/* ============================================================================
+   FIX DROPDOWN DANH MỤC DESKTOP
+   - Tạo vùng cầu nối hover giữa mục cha và menu con.
+   - Hỗ trợ bàn phím bằng :focus-within.
+   ============================================================================ */
+@media (min-width: 1025px) {
+    .nav-item.dropdown {
+        position: relative;
+        padding-bottom: 12px;
+        margin-bottom: -12px;
+    }
+
+    .nav-item.dropdown::after {
+        content: "";
+        position: absolute;
+        top: calc(100% - 4px);
+        right: -18px;
+        left: -18px;
+        height: 22px;
+        background: transparent;
+    }
+
+    .nav-item.dropdown > .dropdown-menu {
+        top: calc(100% + 7px);
+        margin: 0;
+        pointer-events: none;
+        transform: translateX(-50%) translateY(9px);
+        transition:
+            opacity 0.18s ease,
+            transform 0.18s ease,
+            visibility 0.18s ease;
+    }
+
+    .nav-item.dropdown:hover > .dropdown-menu,
+    .nav-item.dropdown:focus-within > .dropdown-menu,
+    .nav-item.dropdown > .dropdown-menu:hover {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translateX(-50%) translateY(0);
+    }
+
+    .nav-item.dropdown > .nav-link {
+        position: relative;
+        z-index: 1;
+    }
+
+    .dropdown-menu li a:focus-visible {
+        outline: 3px solid rgba(37, 99, 235, 0.28);
+        outline-offset: 2px;
+    }
+}

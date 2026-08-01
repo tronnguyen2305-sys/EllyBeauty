@@ -1,4 +1,5 @@
 import './admin-shared.css';
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import Icon from './icons';
 
@@ -33,9 +34,13 @@ const PAGE_TITLES = {
     '/admin/coupons': 'Quản lý mã giảm giá',
 };
 
-function NavItem({ item, active }) {
+function NavItem({ item, active, onClick }) {
     return (
-        <Link to={item.to} className={`ap-nav-item ${active ? 'active' : ''}`}>
+        <Link
+            to={item.to}
+            className={`ap-nav-item ${active ? 'active' : ''}`}
+            onClick={onClick}
+        >
             <Icon name={item.icon} size={18} />
             <span>{item.label}</span>
         </Link>
@@ -49,7 +54,33 @@ function isActivePath(pathname, to) {
 
 export default function AdminLayout() {
     const location = useLocation();
+    const [sidebarOpen, setSidebarOpen] = useState(false);
     const title = PAGE_TITLES[location.pathname] || 'Quản trị';
+
+    useEffect(() => {
+        setSidebarOpen(false);
+    }, [location.pathname]);
+
+    useEffect(() => {
+        document.body.classList.toggle('ap-menu-lock', sidebarOpen);
+
+        return () => {
+            document.body.classList.remove('ap-menu-lock');
+        };
+    }, [sidebarOpen]);
+
+    useEffect(() => {
+        if (!sidebarOpen) return undefined;
+
+        const closeOnEscape = (event) => {
+            if (event.key === 'Escape') setSidebarOpen(false);
+        };
+
+        document.addEventListener('keydown', closeOnEscape);
+        return () => document.removeEventListener('keydown', closeOnEscape);
+    }, [sidebarOpen]);
+
+    const closeSidebar = () => setSidebarOpen(false);
 
     const handleLogout = () => {
         // TODO: nối API logout thật (giống Header.jsx ngoài site)
@@ -59,10 +90,32 @@ export default function AdminLayout() {
     };
 
     return (
-        <div className="ap-layout">
+        <div className={`ap-layout ${sidebarOpen ? 'ap-sidebar-open' : ''}`}>
+            <button
+                type="button"
+                className={`ap-sidebar-overlay ${sidebarOpen ? 'open' : ''}`}
+                onClick={closeSidebar}
+                aria-label="Đóng menu quản trị"
+                tabIndex={sidebarOpen ? 0 : -1}
+            />
+
             {/* ---------------- SIDEBAR ---------------- */}
-            <aside className="ap-sidebar">
-                <div className="ap-logo">ELLY BEAUTY</div>
+            <aside
+                id="admin-navigation"
+                className={`ap-sidebar ${sidebarOpen ? 'open' : ''}`}
+                aria-label="Menu quản trị"
+            >
+                <div className="ap-sidebar-head">
+                    <div className="ap-logo">ELLY BEAUTY</div>
+                    <button
+                        type="button"
+                        className="ap-sidebar-close"
+                        onClick={closeSidebar}
+                        aria-label="Đóng menu quản trị"
+                    >
+                        <span aria-hidden="true">×</span>
+                    </button>
+                </div>
 
                 <div className="ap-nav-group">
                     <div className="ap-nav-title">Chính</div>
@@ -71,6 +124,7 @@ export default function AdminLayout() {
                             key={item.key}
                             item={item}
                             active={isActivePath(location.pathname, item.to)}
+                            onClick={closeSidebar}
                         />
                     ))}
                 </div>
@@ -82,6 +136,7 @@ export default function AdminLayout() {
                             key={item.key}
                             item={item}
                             active={isActivePath(location.pathname, item.to)}
+                            onClick={closeSidebar}
                         />
                     ))}
                 </div>
@@ -93,6 +148,7 @@ export default function AdminLayout() {
                             key={item.key}
                             item={item}
                             active={isActivePath(location.pathname, item.to)}
+                            onClick={closeSidebar}
                         />
                     ))}
                 </div>
@@ -106,7 +162,21 @@ export default function AdminLayout() {
             {/* ---------------- MAIN ---------------- */}
             <div className="ap-main">
                 <header className="ap-topbar">
-                    <h1>{title}</h1>
+                    <div className="ap-topbar-heading">
+                        <button
+                            type="button"
+                            className={`ap-menu-toggle ${sidebarOpen ? 'open' : ''}`}
+                            onClick={() => setSidebarOpen((current) => !current)}
+                            aria-label="Mở menu quản trị"
+                            aria-controls="admin-navigation"
+                            aria-expanded={sidebarOpen}
+                        >
+                            <span />
+                            <span />
+                            <span />
+                        </button>
+                        <h1>{title}</h1>
+                    </div>
 
                     <div className="ap-topbar-right">
                         <button className="ap-bell" type="button" aria-label="Thông báo">

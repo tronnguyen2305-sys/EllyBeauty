@@ -53,10 +53,18 @@ class Promotion extends Model
         }
 
         $formatted = self::formatPromotion($promotion);
-        $formatted['selectedIds'] = self::getAppliedProductIds($promotionId);
-        $formatted['scopeIds'] = $formatted['selectedIds'];
-        $formatted['applied_products'] = $formatted['selectedIds'];
-        $formatted['applied_count'] = count($formatted['selectedIds']);
+        $appliedProductIds = self::getAppliedProductIds($promotionId);
+        $scopeIds = self::getAppliedScopeIds(
+            $formatted['apply_scope'],
+            $appliedProductIds
+        );
+
+        // scopeIds/selectedIds dùng để nạp đúng checkbox khi Admin sửa.
+        // applied_products luôn chứa ID sản phẩm thực tế được gắn khuyến mãi.
+        $formatted['selectedIds'] = $scopeIds;
+        $formatted['scopeIds'] = $scopeIds;
+        $formatted['applied_products'] = $appliedProductIds;
+        $formatted['applied_count'] = count($appliedProductIds);
 
         return $formatted;
     }
@@ -385,6 +393,44 @@ class Promotion extends Model
             ->where('promotion_id', $promotionId)
             ->pluck('product_id')
             ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Chuyển danh sách sản phẩm đã gắn thành đúng ID phạm vi để form sửa
+     * có thể chọn lại sản phẩm/danh mục/thương hiệu ban đầu.
+     */
+    private static function getAppliedScopeIds(string $scopeType, array $productIds): array
+    {
+        $scopeType = self::normalizeScopeType($scopeType);
+
+        if ($scopeType === 'all' || empty($productIds) || !Schema::hasTable('products')) {
+            return [];
+        }
+
+        if ($scopeType === 'product') {
+            return collect($productIds)
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        $column = $scopeType === 'category' ? 'category_id' : 'brand_id';
+
+        if (!Schema::hasColumn('products', $column)) {
+            return [];
+        }
+
+        return DB::table('products')
+            ->whereIn('id', $productIds)
+            ->whereNotNull($column)
+            ->pluck($column)
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
             ->unique()
             ->values()
             ->all();

@@ -7,6 +7,8 @@ use App\Models\Voucher;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class VoucherController extends Controller
@@ -17,7 +19,37 @@ class VoucherController extends Controller
      */
     public function index(): JsonResponse
     {
-        return response()->json($this->loadVoucherList());
+        $query = Voucher::query()->withCount('products');
+
+        if (Schema::hasColumn('vouchers', 'status')) {
+            $query->where('status', 1);
+        }
+
+        if (Schema::hasColumn('vouchers', 'is_active')) {
+            $query->where('is_active', 1);
+        }
+
+        if (Schema::hasColumn('vouchers', 'start_date')) {
+            $query->where('start_date', '<=', now());
+        }
+
+        if (Schema::hasColumn('vouchers', 'expired_at')) {
+            $query->where('expired_at', '>=', now());
+        }
+
+        $vouchers = $query
+            ->orderByDesc('id')
+            ->get()
+            ->filter(function (Voucher $voucher) {
+                $quantity = (int) ($voucher->quantity ?? 0);
+                $usedCount = (int) ($voucher->used_count ?? 0);
+
+                return $quantity <= 0 || $usedCount < $quantity;
+            })
+            ->map(fn (Voucher $voucher) => Voucher::formatVoucher($voucher))
+            ->values();
+
+        return response()->json($vouchers);
     }
 
     // Boundary XemMaGiamGia -> Controller: requestVoucherList()
@@ -42,13 +74,22 @@ class VoucherController extends Controller
     // Boundary XemMaGiamGia -> Controller: requestDetailVoucher(voucherId)
     public function requestDetailVoucher($voucherId): JsonResponse
     {
-        $voucherDetail = Voucher::getVoucherById($voucherId);
+        $voucher = Voucher::query()
+            ->withCount('products')
+            ->find($voucherId);
 
-        if (!$voucherDetail) {
-            return response()->json(['message' => 'Không tìm thấy mã giảm giá.'], 404);
+        if (! $voucher) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Không tìm thấy mã giảm giá.',
+            ], 404);
         }
 
+        $voucherDetail = Voucher::formatVoucher($voucher);
+        $voucherDetail['applicable_scope'] = $this->buildApplicableScope($voucher);
+
         return response()->json([
+            'success' => true,
             'voucherDetail' => $voucherDetail,
             'voucher' => $voucherDetail,
             'data' => $voucherDetail,
@@ -130,6 +171,7 @@ class VoucherController extends Controller
         return response()->json([
             'message' => 'Cập nhật voucher thành công',
             'return' => true,
+            'voucher' => Voucher::getVoucherById($voucherId),
         ]);
     }
 
@@ -171,49 +213,103 @@ class VoucherController extends Controller
 
     /**
      * GET /api/vouchers/{voucherId}/products
-     * Ưu tiên phương thức/quan hệ có sẵn; nếu chưa có thì lọc theo brand_id/category_id.
+     * Trả về đúng các sản phẩm được áp dụng voucher.
      */
     public function getVoucherProducts($voucherId): JsonResponse
     {
-        $voucher = Voucher::query()->find($voucherId);
+        $voucher = Voucher::query()
+            ->withCount('products')
+            ->find($voucherId);
 
-        if (!$voucher) {
+        if (! $voucher) {
             return response()->json([
+                'success' => false,
                 'message' => 'Không tìm thấy mã giảm giá.',
+                'voucher' => null,
                 'products' => [],
                 'data' => [],
             ], 404);
         }
 
-        if (method_exists($voucher, 'products')) {
-            $products = $voucher->products()->get();
+        $query = Product::query()->with([
+            'brand',
+            'category',
+            'images',
+            'reviews',
+            'promotions',
+        ]);
 
-            return response()->json([
-                'products' => $products,
-                'data' => $products,
-            ]);
+        $explicitProductIds = collect();
+
+        if (Schema::hasTable('voucher_products')) {
+            $explicitProductIds = DB::table('voucher_products')
+                ->where('voucher_id', $voucher->id)
+                ->pluck('product_id');
         }
 
-        $query = Product::query();
+        if ($explicitProductIds->isNotEmpty()) {
+            $query->whereIn('id', $explicitProductIds);
+        } else {
+            if (
+                Schema::hasColumn('vouchers', 'category_id')
+                && ! empty($voucher->category_id)
+            ) {
+                $query->where('category_id', $voucher->category_id);
+            }
 
-        if (!empty($voucher->category_id)) {
-            $query->where('category_id', $voucher->category_id);
+            if (
+                Schema::hasColumn('vouchers', 'brand_id')
+                && ! empty($voucher->brand_id)
+            ) {
+                $query->where('brand_id', $voucher->brand_id);
+            }
         }
 
-        if (!empty($voucher->brand_id)) {
-            $query->where('brand_id', $voucher->brand_id);
-        }
-
-        if (isset($voucher->is_active)) {
+        if (Schema::hasColumn('products', 'is_active')) {
             $query->where('is_active', 1);
+        } elseif (Schema::hasColumn('products', 'status')) {
+            $query->where('status', 1);
         }
 
-        $products = $query->get();
+        $products = $query->orderByDesc('id')->get();
+
+        $voucherDetail = Voucher::formatVoucher($voucher);
+        $voucherDetail['applicable_scope'] = $this->buildApplicableScope($voucher);
 
         return response()->json([
+            'success' => true,
+            'voucher' => $voucherDetail,
             'products' => $products,
             'data' => $products,
         ]);
+    }
+
+    /**
+     * Mô tả phạm vi sản phẩm được áp dụng voucher.
+     */
+    private function buildApplicableScope(Voucher $voucher): string
+    {
+        $productsCount = (int) ($voucher->products_count ?? 0);
+
+        if ($productsCount > 0) {
+            return 'Áp dụng cho ' . $productsCount . ' sản phẩm được chọn.';
+        }
+
+        if (
+            Schema::hasColumn('vouchers', 'category_id')
+            && ! empty($voucher->category_id)
+        ) {
+            return 'Áp dụng cho các sản phẩm thuộc danh mục được chỉ định.';
+        }
+
+        if (
+            Schema::hasColumn('vouchers', 'brand_id')
+            && ! empty($voucher->brand_id)
+        ) {
+            return 'Áp dụng cho các sản phẩm thuộc thương hiệu được chỉ định.';
+        }
+
+        return 'Áp dụng cho tất cả sản phẩm đủ điều kiện.';
     }
 
     /**
@@ -222,8 +318,11 @@ class VoucherController extends Controller
     private function loadVoucherList()
     {
         return Voucher::query()
+            ->withCount('products')
             ->orderByDesc('id')
-            ->get();
+            ->get()
+            ->map(fn (Voucher $voucher) => Voucher::formatVoucher($voucher))
+            ->values();
     }
 
     private function validateVoucherData(Request $request, bool $partial = false, $voucherId = null): array
@@ -248,6 +347,7 @@ class VoucherController extends Controller
             'quantity.required' => 'Vui lòng nhập số lượng mã giảm giá',
             'quantity.min' => 'Số lượng phải lớn hơn 0',
             'start_date.required' => 'Vui lòng nhập ngày bắt đầu',
+            'start_date.date' => 'Ngày bắt đầu không hợp lệ',
             'expired_at.required' => 'Vui lòng nhập hạn dùng',
             'expired_at.date' => 'Hạn dùng không hợp lệ',
         ]);

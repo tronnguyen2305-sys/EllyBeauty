@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import "./MyVoucher.css";
 import { useNavigate } from "react-router-dom";
+import VoucherDetailModal from "./VoucherDetailModal";
+import { getMyVouchersApi, getVoucherDetailApi } from "../../services/authApi";
 
 export default function MyVoucher() {
     const navigate = useNavigate();
@@ -8,16 +10,25 @@ export default function MyVoucher() {
     const [selected, setSelected] = useState(null);
 
     useEffect(() => {
-        fetch("https://ellybeauty-api.onrender.com/api/my-vouchers", {
-            headers: {
-                Authorization: `Bearer ${localStorage.getItem("token")}`,
-                Accept: "application/json",
-            },
-        })
-            .then((res) => res.json())
-            .then((data) => setMyVouchers(data))
+        getMyVouchersApi()
+            .then((res) => {
+                setMyVouchers(Array.isArray(res.data) ? res.data : []);
+            })
             .catch((err) => console.log(err));
     }, []);
+
+    const openDetail = async (item) => {
+        const voucher = item.voucher || item;
+        setSelected(voucher);
+
+        try {
+            const res = await getVoucherDetailApi(voucher.id);
+            const detail = res.data?.data || res.data?.voucherDetail || voucher;
+            setSelected(detail);
+        } catch (error) {
+            console.error(error);
+        }
+    };
 
     const formatMoney = (value) => {
         if (!value) return "0₫";
@@ -41,7 +52,7 @@ export default function MyVoucher() {
         <>
             <div className="my-voucher-list">
                 {myVouchers.map((item) => {
-                    const voucher = item.voucher;
+                    const voucher = item.voucher || item;
 
                     return (
                         <div className="my-voucher-card" key={item.id}>
@@ -57,7 +68,7 @@ export default function MyVoucher() {
                                 <p>Đơn Tối Thiểu {formatMoney(voucher.min_order_value)}</p>
 
                                 <div className="voucher-footer">
-                                    <button onClick={() => setSelected(item)}>
+                                    <button onClick={() => openDetail(item)}>
                                         Điều kiện
                                     </button>
                                 </div>
@@ -74,56 +85,14 @@ export default function MyVoucher() {
                 })}
             </div>
 
-            {selected && (
-                <div className="voucher-modal">
-                    <div className="voucher-modal-box">
-                        <button className="close-btn" onClick={() => setSelected(null)}>
-                            ×
-                        </button>
-
-                        <div className="modal-top"></div>
-
-                        <div className="modal-card">
-                            <div className="voucher-left">
-                                <div className="voucher-logo">VOUCHER<br />XTRA</div>
-                                <div className="shop-name">ELLYBEAUTY</div>
-                            </div>
-
-                            <div className="voucher-info">
-                                <h3>{getTitle(selected.voucher)}</h3>
-                                <p>
-                                    Đơn Tối Thiểu{" "}
-                                    {formatMoney(selected.voucher.min_order_value)}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="modal-content">
-                            <h4>Hạn sử dụng mã</h4>
-                            <p>
-                                {selected.voucher.start_date} - {selected.voucher.expired_at}
-                            </p>
-
-                            <h4>Ưu đãi</h4>
-                            <p>{selected.voucher.description || getTitle(selected.voucher)}</p>
-
-                            <h4>Áp dụng cho sản phẩm</h4>
-                            <p>Chỉ áp dụng cho một số sản phẩm trong chương trình.</p>
-
-                            <h4>Thanh toán</h4>
-                            <p>Tất cả các hình thức thanh toán</p>
-                        </div>
-
-                        <button
-                            type="button"
-                            className="modal-use-btn"
-                            onClick={() => navigate(`/voucher/${selected.voucher.id}/products`)}
-                        >
-                            Dùng Ngay
-                        </button>
-                    </div>
-                </div>
-            )}
+            <VoucherDetailModal
+                voucher={selected}
+                onClose={() => setSelected(null)}
+                onUseNow={(voucher) => {
+                    setSelected(null);
+                    navigate(`/voucher/${voucher.id}/products`);
+                }}
+            />
         </>
     );
 }

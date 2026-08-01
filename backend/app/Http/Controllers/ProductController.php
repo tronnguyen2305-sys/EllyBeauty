@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use App\Services\ProductDetailContentService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,10 +34,6 @@ class ProductController extends Controller
         return response()->json($products);
     }
 
-    /**
-     * GET /api/products/all
-     * Trang /products: tất cả sản phẩm, hỗ trợ filter + sort + phân trang - giữ nguyên chức năng user.
-     */
     public function all(Request $request): JsonResponse
     {
         $query = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
@@ -92,13 +89,53 @@ class ProductController extends Controller
      */
     public function show(int $id): JsonResponse
     {
-        $product = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
-            ->findOrFail($id);
+        $product = Product::with([
+            'brand',
+            'category',
+            'images',
+            'reviews',
+            'promotions',
+        ])->findOrFail($id);
 
-        if (App::getLocale() === 'en') {
-            if (!empty($product->name_en))        $product->name        = $product->name_en;
-            if (!empty($product->description_en)) $product->description = $product->description_en;
+        $locale = App::getLocale();
+        $detailContent = app(ProductDetailContentService::class)
+            ->forProduct($product, $locale);
+
+        if ($locale === 'en') {
+            if (!empty($product->name_en)) {
+                $product->name = $product->name_en;
+            }
+
+            if (!empty($product->description_en)) {
+                $product->description = $product->description_en;
+            }
         }
+
+        $product->setAttribute(
+            'short_description',
+            $detailContent['short_description']
+        );
+
+        $product->setAttribute(
+            'detail_description',
+            $detailContent['description']
+        );
+
+        $product->setAttribute(
+            'ingredients',
+            $detailContent['ingredients']
+        );
+
+        $product->setAttribute(
+            'usage',
+            $detailContent['usage']
+        );
+
+        $product->setAttribute('detail_sections', [
+            'description' => $detailContent['description'],
+            'ingredients' => $detailContent['ingredients'],
+            'usage' => $detailContent['usage'],
+        ]);
 
         return response()->json($product);
     }
@@ -128,10 +165,7 @@ class ProductController extends Controller
         return response()->json($products);
     }
 
-    /**
-     * GET /api/products/search/{keyword}
-     * Tìm kiếm phía user - giữ nguyên.
-     */
+
     public function search($keyword): JsonResponse
     {
         $products = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
@@ -273,19 +307,7 @@ class ProductController extends Controller
         ]);
     }
 
-    /* ==========================================================
-       ADMIN PRODUCTS - đặt tên phương thức theo sequence diagram
-       Boundary/View: Products
-       Controller: ProductController
-       Entity: Product
-       ========================================================== */
 
-    /**
-     * Sơ đồ Thêm sản phẩm:
-     * 2. loadProductPage()
-     * 3. Product::getCategories(), Product::getBrands()
-     * 4-5. Trả về danh mục, thương hiệu và dữ liệu trang.
-     */
     public function loadProductPage(Request $request): JsonResponse
     {
         $products = Product::fetchAllProducts()
@@ -313,12 +335,6 @@ class ProductController extends Controller
         return response()->json(['brands' => Product::getBrands()]);
     }
 
-    /**
-     * Sơ đồ Xem sản phẩm:
-     * 2. getProductList()
-     * 3. Product::fetchAllProducts()
-     * 4-5. Trả về danh sách sản phẩm.
-     */
     public function getProductList(): JsonResponse
     {
         $products = Product::fetchAllProducts()
@@ -332,11 +348,7 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * Sơ đồ Xem/Cập nhật sản phẩm:
-     * getProductDetail(productId)
-     * Entity tương ứng: Product::fetchProductById(productId) / Product::findById(productId)
-     */
+
     public function getProductDetail($productId): JsonResponse
     {
         $product = Product::fetchProductById($productId);
@@ -350,12 +362,7 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * Sơ đồ Tìm kiếm sản phẩm:
-     * 4. searchProduct(keyword)
-     * 5. Kiểm tra từ khóa rỗng
-     * 8. Product::findProductByKeyword(keyword)
-     */
+
     public function searchProduct(Request $request): JsonResponse
     {
         $keyword = trim((string) $request->input('keyword', ''));
@@ -379,11 +386,7 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * Sơ đồ Thêm sản phẩm:
-     * 9. validateImages(images)
-     * 10-13. Kiểm tra số lượng, định dạng, dung lượng ảnh.
-     */
+
     public function validateImages(Request $request): JsonResponse
     {
         $result = Product::validateImages($request->file('images', []));
@@ -401,19 +404,18 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * Sơ đồ Thêm sản phẩm:
-     * 17. submitProduct(tenSP, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
-     * 18. Kiểm tra trường bắt buộc không rỗng
-     * 21. Product::saveProduct(...)
-     */
+
     public function submitProduct(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'tenSP'      => ['required', 'string', 'max:255'],
+            'tenSP_en' => ['nullable', 'string', 'max:255'],
             'danhMuc'    => ['required', 'integer', 'exists:categories,id'],
             'thuongHieu' => ['required', 'integer', 'exists:brands,id'],
             'moTa'       => ['nullable', 'string'],
+            'moTaNgan'   => ['nullable', 'string'],
+            'thanhPhan'  => ['nullable', 'string'],
+            'huongDan'   => ['nullable', 'string'],
             'giaBan'     => ['required', 'numeric', 'min:0'],
             'soLuong'    => ['required', 'integer', 'min:0'],
             'trangThai'  => ['required', 'in:active,out_of_stock'],
@@ -440,6 +442,7 @@ class ProductController extends Controller
 
         $product = Product::saveProduct(
             $request->input('tenSP'),
+            $request->input('tenSP_en'),
             $request->input('danhMuc'),
             $request->input('thuongHieu'),
             $request->input('moTa'),
@@ -449,6 +452,12 @@ class ProductController extends Controller
             $images,
             $request->input('bienThe')
         );
+
+        $product = $this->saveProductDetailFields($product, [
+            'short_description' => $request->input('moTaNgan'),
+            'ingredients' => $request->input('thanhPhan'),
+            'usage' => $request->input('huongDan'),
+        ]);
 
         return response()->json([
             'success' => true,
@@ -467,10 +476,14 @@ class ProductController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name'        => ['required', 'string', 'max:255'],
+            'name_en'     => ['nullable', 'string', 'max:255'],
             'image'       => ['nullable'],
             'category'    => ['required', 'integer', 'exists:categories,id'],
             'brand'       => ['required', 'integer', 'exists:brands,id'],
-            'description' => ['nullable', 'string'],
+            'description'       => ['nullable', 'string'],
+            'short_description' => ['sometimes', 'nullable', 'string'],
+            'ingredients'       => ['sometimes', 'nullable', 'string'],
+            'usage'             => ['sometimes', 'nullable', 'string'],
             'price'       => ['required', 'numeric', 'min:0'],
             'quantity'    => ['required', 'integer', 'min:0'],
             'status'      => ['required', 'in:active,out_of_stock'],
@@ -500,6 +513,7 @@ class ProductController extends Controller
         $product = Product::updateProduct(
             $productId,
             $request->input('name'),
+            $request->input('name_en'),
             $request->file('image') ?: $request->input('image'),
             $request->input('category'),
             $request->input('brand'),
@@ -512,6 +526,16 @@ class ProductController extends Controller
         if (!$product) {
             return response()->json(['message' => 'Không tìm thấy sản phẩm.'], 404);
         }
+
+        $detailFields = [];
+
+        foreach (['short_description', 'ingredients', 'usage'] as $field) {
+            if ($request->has($field)) {
+                $detailFields[$field] = $request->input($field);
+            }
+        }
+
+        $product = $this->saveProductDetailFields($product, $detailFields);
 
         return response()->json([
             'success' => true,
@@ -529,11 +553,6 @@ class ProductController extends Controller
         return $this->submitUpdateProduct($request, $productId);
     }
 
-    /**
-     * Sơ đồ Xóa sản phẩm:
-     * 2. requestDeleteProduct(productId)
-     * 3-4. Hiển thị hộp thoại xác nhận xóa.
-     */
     public function requestDeleteProduct($productId): JsonResponse
     {
         $product = Product::findById($productId);
@@ -654,6 +673,9 @@ class ProductController extends Controller
 
         if ($detail) {
             $data['description'] = $product->description ?? '';
+            $data['short_description'] = $product->short_description ?? '';
+            $data['ingredients'] = $product->ingredients ?? '';
+            $data['usage'] = $product->usage ?? '';
             $data['images'] = $product->images?->map(fn($img) => [
                 'id'       => $img->id,
                 'image'    => $img->image_url ?? $img->image ?? null,
@@ -662,6 +684,33 @@ class ProductController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Lưu các trường chi tiết nếu migration tương ứng đã được chạy.
+     */
+    private function saveProductDetailFields(
+        Product $product,
+        array $detailFields
+    ): Product {
+        $updates = [];
+
+        foreach ($detailFields as $column => $value) {
+            if (!Schema::hasColumn('products', $column)) {
+                continue;
+            }
+
+            $updates[$column] = is_string($value)
+                ? trim($value)
+                : $value;
+        }
+
+        if ($updates !== []) {
+            $product->forceFill($updates)->save();
+        }
+
+        return Product::with(['brand', 'category', 'images'])
+            ->findOrFail($product->id);
     }
 
     private function adminStats(): array

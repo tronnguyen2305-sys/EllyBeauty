@@ -8,6 +8,9 @@ import {
     checkOrderStatusApi,
     cancelActionApi,
     submitCancelOrderApi,
+    getMyVouchersApi,
+    getVoucherDetailApi,
+    saveVoucherByCodeApi,
 } from '../../services/authApi';
 
 import { useEffect, useState, useRef } from 'react';
@@ -25,60 +28,30 @@ import {
     FaChevronLeft,
     FaChevronRight,
     FaCalendarAlt,
+    FaBars,
+    FaTimes,
 } from 'react-icons/fa';
 
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
 import './Profile.css';
+import VoucherDetailModal from '../../components/VoucherList/VoucherDetailModal';
 import { useNavigate } from "react-router-dom";
 import { logoutApi } from "../../services/authApi";
 import { clearStoredCartCount } from "../../services/cartEvents";
-const API_BASE = 'https://ellybeauty-api.onrender.com';
+const API_URL = (
+    import.meta.env.VITE_API_URL
+    || 'http://127.0.0.1:8000/api'
+).replace(/\/+$/, '');
+const API_BASE = API_URL.replace(/\/api$/, '');
 const ORDERS_PER_PAGE = 3;
 
-const SAMPLE_VOUCHERS = [
-    {
-        id: 1,
-        type: 'XTRA',
-        code: 'ELLYBEAUTY',
-        theme: 'navy',
-        title: 'Giảm 30.000đ',
-        usage: 'x 20 lượt',
-        condition: 'Đơn tối thiểu 299.000đ',
-    },
-    {
-        id: 2,
-        type: 'PREMIUM',
-        code: 'VIPMEMBER',
-        theme: 'blue',
-        title: 'Giảm 50.000đ',
-        usage: 'x 100 lượt',
-        condition: 'Đơn tối thiểu 499.000đ',
-    },
-    {
-        id: 3,
-        type: 'XTRA',
-        code: 'SALE10',
-        theme: 'navy',
-        title: 'Giảm 10%',
-        usage: 'x 500 lượt',
-        condition: 'Tối đa 100.000đ • Đơn tối thiểu 199.000đ',
-    },
-    {
-        id: 4,
-        type: 'HOT',
-        code: 'FREESHIP',
-        theme: 'red',
-        title: 'Miễn phí ship',
-        usage: 'x 1k lượt',
-        condition: 'Tối đa 30.000đ • Đơn tối thiểu 0đ',
-    },
-];
 
 function Profile() {
     const [user, setUser] = useState(null);
     const [error, setError] = useState('');
     const [activeTab, setActiveTab] = useState('info');
+    const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const fileInputRef = useRef(null);
 
     const [orders, setOrders] = useState([]);
@@ -92,6 +65,11 @@ function Profile() {
     const [cancelError, setCancelError] = useState('');
 
     const [voucherCode, setVoucherCode] = useState('');
+    const [myVouchers, setMyVouchers] = useState([]);
+    const [voucherLoading, setVoucherLoading] = useState(false);
+    const [voucherError, setVoucherError] = useState('');
+    const [voucherActionMessage, setVoucherActionMessage] = useState('');
+    const [selectedVoucher, setSelectedVoucher] = useState(null);
 
     const [showCurrentPassword, setShowCurrentPassword] = useState(false);
     const [showNewPassword, setShowNewPassword] = useState(false);
@@ -113,6 +91,41 @@ function Profile() {
         newPassword: '',
         confirmPassword: '',
     });
+
+    const profileTabTitles = {
+        info: 'Thông tin tài khoản',
+        orders: 'Đơn hàng của tôi',
+        coupons: 'Mã giảm giá của tôi',
+        password: 'Đổi mật khẩu',
+    };
+
+    useEffect(() => {
+        document.body.classList.toggle('profile-menu-lock', profileMenuOpen);
+
+        return () => {
+            document.body.classList.remove('profile-menu-lock');
+        };
+    }, [profileMenuOpen]);
+
+    useEffect(() => {
+        if (!profileMenuOpen) return undefined;
+
+        const closeOnEscape = (event) => {
+            if (event.key === 'Escape') setProfileMenuOpen(false);
+        };
+
+        document.addEventListener('keydown', closeOnEscape);
+        return () => document.removeEventListener('keydown', closeOnEscape);
+    }, [profileMenuOpen]);
+
+    const selectProfileTab = (tab) => {
+        setActiveTab(tab);
+        setProfileMenuOpen(false);
+
+        if (tab === 'orders') {
+            setSelectedOrder(null);
+        }
+    };
 
     const formatCurrency = (value) => {
         return new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + 'đ';
@@ -171,6 +184,95 @@ function Profile() {
         } catch (err) {
             console.error('LOAD ORDERS ERROR:', err);
             setOrders([]);
+        }
+    };
+
+    const fetchMyVouchers = async () => {
+        try {
+            setVoucherLoading(true);
+            setVoucherError('');
+
+            const res = await getMyVouchersApi();
+            const list = Array.isArray(res.data)
+                ? res.data
+                : res.data?.data || [];
+
+            setMyVouchers(Array.isArray(list) ? list : []);
+        } catch (err) {
+            console.error('LOAD MY VOUCHERS ERROR:', err);
+            setMyVouchers([]);
+            setVoucherError(
+                err.response?.data?.message
+                || 'Không tải được danh sách mã giảm giá.'
+            );
+        } finally {
+            setVoucherLoading(false);
+        }
+    };
+
+    const getVoucherTitle = (voucher) => {
+        if (voucher?.is_free_shipping) return 'Miễn phí ship';
+
+        if (voucher?.discount_type === 'percent') {
+            return `Giảm ${Number(voucher.discount_value || 0)}%`;
+        }
+
+        return `Giảm ${formatCurrency(voucher?.discount_value || 0)}`;
+    };
+
+    const getVoucherCondition = (voucher) => {
+        const parts = [];
+        const maxDiscount = Number(voucher?.max_discount_value || 0);
+        const minOrder = Number(voucher?.min_order_value || 0);
+
+        if (maxDiscount > 0) {
+            parts.push(`Tối đa ${formatCurrency(maxDiscount)}`);
+        }
+
+        parts.push(`Đơn tối thiểu ${formatCurrency(minOrder)}`);
+        return parts.join(' • ');
+    };
+
+    const getVoucherUsage = (voucher) => {
+        const remaining = voucher?.remaining_quantity;
+
+        if (remaining !== null && remaining !== undefined) {
+            return `x ${Number(remaining).toLocaleString('vi-VN')} lượt`;
+        }
+
+        const quantity = Number(voucher?.quantity || 0);
+        return quantity > 0
+            ? `x ${quantity.toLocaleString('vi-VN')} lượt`
+            : 'Không giới hạn';
+    };
+
+    const getVoucherTheme = (voucher, index = 0) => {
+        if (voucher?.is_free_shipping) return 'red';
+        if (voucher?.discount_type === 'percent') return 'blue';
+        return index % 2 === 0 ? 'navy' : 'blue';
+    };
+
+    const getVoucherType = (voucher) => {
+        if (voucher?.is_free_shipping) return 'HOT';
+        if (voucher?.discount_type === 'percent') return 'PREMIUM';
+        return 'XTRA';
+    };
+
+    const openVoucherDetail = async (voucher) => {
+        setSelectedVoucher(voucher);
+
+        try {
+            const res = await getVoucherDetailApi(voucher.id);
+            const detail =
+                res.data?.data
+                || res.data?.voucherDetail
+                || res.data?.voucher;
+
+            if (detail) {
+                setSelectedVoucher(detail);
+            }
+        } catch (err) {
+            console.error('LOAD VOUCHER DETAIL ERROR:', err);
         }
     };
 
@@ -327,7 +429,10 @@ function Profile() {
                     birth_date: currentUser.birth_date || '',
                 });
 
-                await fetchOrders();
+                await Promise.all([
+                    fetchOrders(),
+                    fetchMyVouchers(),
+                ]);
             } catch (err) {
                 console.error(err);
                 setError('Bạn chưa đăng nhập hoặc token không hợp lệ');
@@ -482,10 +587,31 @@ function Profile() {
         });
     };
 
-    const handleApplyVoucherInput = () => {
-        if (!voucherCode.trim()) return;
-        alert(`Áp dụng mã: ${voucherCode.trim()}`);
-        setVoucherCode('');
+    const handleApplyVoucherInput = async () => {
+        const code = voucherCode.trim();
+
+        if (!code) {
+            setVoucherActionMessage('Vui lòng nhập mã voucher.');
+            return;
+        }
+
+        try {
+            setVoucherActionMessage('Đang lưu mã giảm giá...');
+            const res = await saveVoucherByCodeApi(code);
+
+            setVoucherCode('');
+            setVoucherActionMessage(
+                res.data?.message
+                || 'Đã lưu mã giảm giá vào tài khoản.'
+            );
+
+            await fetchMyVouchers();
+        } catch (err) {
+            setVoucherActionMessage(
+                err.response?.data?.message
+                || 'Không thể lưu mã giảm giá.'
+            );
+        }
     };
 
     if (error) return <h2 className="profile-error">{error}</h2>;
@@ -495,8 +621,47 @@ function Profile() {
         <>
             <Header />
 
-            <div className="profile-page">
-                <aside className="profile-sidebar">
+            <div className={`profile-page ${profileMenuOpen ? 'profile-menu-open' : ''}`}>
+                <button
+                    type="button"
+                    className={`profile-sidebar-overlay ${profileMenuOpen ? 'open' : ''}`}
+                    onClick={() => setProfileMenuOpen(false)}
+                    aria-label="Đóng menu tài khoản"
+                    tabIndex={profileMenuOpen ? 0 : -1}
+                />
+
+                <div className="profile-mobile-nav">
+                    <button
+                        type="button"
+                        className="profile-menu-toggle"
+                        onClick={() => setProfileMenuOpen(true)}
+                        aria-label="Mở menu tài khoản"
+                        aria-controls="profile-navigation"
+                        aria-expanded={profileMenuOpen}
+                    >
+                        <FaBars />
+                    </button>
+                    <div className="profile-mobile-title">
+                        <span>Tài khoản của tôi</span>
+                        <strong>{profileTabTitles[activeTab]}</strong>
+                    </div>
+                </div>
+
+                <aside
+                    id="profile-navigation"
+                    className={`profile-sidebar ${profileMenuOpen ? 'open' : ''}`}
+                    aria-label="Menu tài khoản"
+                >
+                    <div className="profile-sidebar-mobile-head">
+                        <strong>Tài khoản của tôi</strong>
+                        <button
+                            type="button"
+                            onClick={() => setProfileMenuOpen(false)}
+                            aria-label="Đóng menu tài khoản"
+                        >
+                            <FaTimes />
+                        </button>
+                    </div>
                     <div className="sidebar-user">
                         <div className="sidebar-avatar-wrapper">
                             <div className="sidebar-avatar">
@@ -537,7 +702,7 @@ function Profile() {
                     <ul className="sidebar-menu">
                         <li
                             className={activeTab === 'info' ? 'active' : ''}
-                            onClick={() => setActiveTab('info')}
+                            onClick={() => selectProfileTab('info')}
                         >
                             <FaRegUser />
                             <span>Thông tin tài khoản</span>
@@ -545,7 +710,7 @@ function Profile() {
 
                         <li
                             className={activeTab === 'orders' ? 'active' : ''}
-                            onClick={() => { setActiveTab('orders'); setSelectedOrder(null); }}
+                            onClick={() => selectProfileTab('orders')}
                         >
                             <FaShoppingBag />
                             <span>Đơn hàng của tôi</span>
@@ -553,7 +718,7 @@ function Profile() {
 
                         <li
                             className={activeTab === 'coupons' ? 'active' : ''}
-                            onClick={() => setActiveTab('coupons')}
+                            onClick={() => selectProfileTab('coupons')}
                         >
                             <FaTicketAlt />
                             <span>Mã giảm giá của tôi</span>
@@ -561,7 +726,7 @@ function Profile() {
 
                         <li
                             className={activeTab === 'password' ? 'active' : ''}
-                            onClick={() => setActiveTab('password')}
+                            onClick={() => selectProfileTab('password')}
                         >
                             <FaLock />
                             <span>Đổi mật khẩu</span>
@@ -708,7 +873,7 @@ function Profile() {
                                 <button
                                     type="button"
                                     className="change-password-now-btn"
-                                    onClick={() => setActiveTab('password')}
+                                    onClick={() => selectProfileTab('password')}
                                 >
                                     <FaLock /> Đổi mật khẩu ngay
                                 </button>
@@ -1103,50 +1268,99 @@ function Profile() {
                                     </p>
                                 </div>
 
-                                <div className="voucher-apply-box">
-                                    <input
-                                        type="text"
-                                        placeholder="Nhập mã voucher..."
-                                        value={voucherCode}
-                                        onChange={(e) => setVoucherCode(e.target.value)}
-                                    />
-                                    <button type="button" onClick={handleApplyVoucherInput}>
-                                        ÁP DỤNG
-                                    </button>
+
+                            </div>
+
+                            {voucherActionMessage && (
+                                <div className="voucher-action-message" role="status">
+                                    {voucherActionMessage}
                                 </div>
-                            </div>
+                            )}
 
-                            <div className="voucher-grid">
-                                {SAMPLE_VOUCHERS.map((voucher) => (
-                                    <div className="voucher-item" key={voucher.id}>
-                                        <div className={`voucher-left theme-${voucher.theme}`}>
-                                            <span className="voucher-label">VOUCHER</span>
-                                            <span className="voucher-type">{voucher.type}</span>
-                                            <span className="voucher-code-pill">{voucher.code}</span>
-                                        </div>
+                            {voucherLoading && (
+                                <div className="voucher-state-box">
+                                    Đang tải mã giảm giá...
+                                </div>
+                            )}
 
-                                        <div className="voucher-right">
-                                            <div className="voucher-right-top">
-                                                <h3>{voucher.title}</h3>
-                                                <span className="voucher-usage">{voucher.usage}</span>
+                            {!voucherLoading && voucherError && (
+                                <div className="voucher-state-box error">
+                                    {voucherError}
+                                </div>
+                            )}
+
+                            {!voucherLoading && !voucherError && myVouchers.length === 0 && (
+                                <div className="voucher-state-box">
+                                    Bạn chưa lưu mã giảm giá nào.
+                                </div>
+                            )}
+
+                            {!voucherLoading && !voucherError && myVouchers.length > 0 && (
+                                <div className="voucher-grid">
+                                    {myVouchers.map((item, index) => {
+                                        const voucher = item.voucher || item;
+                                        const theme = getVoucherTheme(voucher, index);
+
+                                        return (
+                                            <div className="voucher-item" key={item.id || voucher.id}>
+                                                <div className={`voucher-left theme-${theme}`}>
+                                                    <span className="voucher-label">VOUCHER</span>
+                                                    <span className="voucher-type">
+                                                        {getVoucherType(voucher)}
+                                                    </span>
+                                                    <span className="voucher-code-pill">
+                                                        {voucher.code}
+                                                    </span>
+                                                </div>
+
+                                                <div className="voucher-right">
+                                                    <div className="voucher-right-top">
+                                                        <h3>{getVoucherTitle(voucher)}</h3>
+                                                        <span className="voucher-usage">
+                                                            {getVoucherUsage(voucher)}
+                                                        </span>
+                                                    </div>
+
+                                                    <p className="voucher-condition">
+                                                        {getVoucherCondition(voucher)}
+                                                    </p>
+
+                                                    <div className="voucher-right-bottom">
+                                                        <button
+                                                            type="button"
+                                                            className="voucher-condition-link"
+                                                            onClick={() => openVoucherDetail(voucher)}
+                                                        >
+                                                            Điều kiện
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            className="voucher-use-btn"
+                                                            onClick={() => navigate(`/voucher/${voucher.id}/products`)}
+                                                        >
+                                                            DÙNG NGAY
+                                                        </button>
+                                                    </div>
+                                                </div>
                                             </div>
-
-                                            <p className="voucher-condition">{voucher.condition}</p>
-
-                                            <div className="voucher-right-bottom">
-                                                <a href="#!" className="voucher-condition-link">Điều kiện</a>
-                                                <button type="button" className="voucher-use-btn">
-                                                    DÙNG NGAY
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     )}
                 </main>
             </div>
+
+            <VoucherDetailModal
+                voucher={selectedVoucher}
+                onClose={() => setSelectedVoucher(null)}
+                onUseNow={(voucher) => {
+                    setSelectedVoucher(null);
+                    navigate(`/voucher/${voucher.id}/products`);
+                }}
+            />
 
             <Footer />
         </>

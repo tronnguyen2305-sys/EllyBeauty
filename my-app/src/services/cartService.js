@@ -1,4 +1,4 @@
-const API_URL = "https://ellybeauty-api.onrender.com/api";
+const API_URL = "http://127.0.0.1:8000/api";
 
 function getToken() {
   return localStorage.getItem("token");

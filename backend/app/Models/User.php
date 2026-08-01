@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Hash;
 use App\Models\UserProfile;
 use App\Models\Address;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 class User extends Authenticatable
 {
     use HasFactory, Notifiable;
@@ -187,6 +190,96 @@ class User extends Authenticatable
         return static::with(['profile', 'addresses'])->find($userId);
     }
 
+    /** findUserById(userId) -> Sơ đồ Reset password */
+    public static function findUserById(int $userId): ?self
+    {
+        return static::find($userId);
+    }
+
+    /**
+     * saveResetToken(userId, token, expiry) -> Sơ đồ Reset password.
+     * Token truyền vào đây phải là token đã được băm bằng Hash::make().
+     */
+    public static function saveResetToken(
+        int $userId,
+        string $hashedToken,
+        CarbonInterface $expiresAt
+    ): bool {
+        $user = static::find($userId);
+
+        if (!$user) {
+            return false;
+        }
+
+        return DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $user->email],
+            [
+                'user_id' => $user->id,
+                'token' => $hashedToken,
+                'created_at' => now(),
+                'expires_at' => $expiresAt,
+            ]
+        );
+    }
+
+    /** checkResetToken(token) -> Sơ đồ Reset password */
+    public static function checkResetToken(string $email, string $plainToken): bool
+    {
+        $record = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->first();
+
+        if (!$record || !$record->token) {
+            return false;
+        }
+
+        $expiresAt = $record->expires_at
+            ? Carbon::parse($record->expires_at)
+            : Carbon::parse($record->created_at)->addMinutes(
+                (int) config('auth.passwords.users.expire', 60)
+            );
+
+        if (now()->greaterThan($expiresAt)) {
+            static::deleteResetToken($email);
+            return false;
+        }
+
+        return Hash::check($plainToken, $record->token);
+    }
+
+    /** deleteResetToken(token) -> Sơ đồ Reset password */
+    public static function deleteResetToken(string $email): int
+    {
+        return DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->delete();
+    }
+
+    /**
+     * Xóa toàn bộ phiên cũ sau khi đặt lại mật khẩu.
+     * Dự án đang đăng nhập bằng users.api_token, đồng thời vẫn xóa
+     * session database và personal access token nếu các bảng tồn tại.
+     */
+    public function deleteAllSessions(): void
+    {
+        $this->invalidateAllSessions();
+
+        if (Schema::hasTable('sessions')) {
+            DB::table('sessions')->where('user_id', $this->id)->delete();
+        }
+
+        if (Schema::hasTable('personal_access_tokens')) {
+            DB::table('personal_access_tokens')
+                ->where('tokenable_type', static::class)
+                ->where('tokenable_id', $this->id)
+                ->delete();
+        }
+
+        if (Schema::hasColumn($this->getTable(), 'remember_token')) {
+            $this->forceFill(['remember_token' => null])->saveOrFail();
+        }
+    }
+
     /** linkOAuthAccount(provider, provider_id) -> Liên kết OAuth */
     public function linkOAuthAccount(
         string $provider,
@@ -338,16 +431,26 @@ class User extends Authenticatable
             return ['valid' => false, 'message' => 'Mã giảm giá không hợp lệ hoặc đã hết hạn'];
         }
 
-        $isExpired = $voucher->expired_at && now()->greaterThan($voucher->expired_at);
-        $isActive = (bool) $voucher->is_active;
-        $hasRemaining = $voucher->quantity === null || $voucher->used_count < $voucher->quantity;
+        $isExpired = $voucher->expired_at
+            && now()->greaterThan($voucher->expired_at);
+
+        $isNotStarted = $voucher->start_date
+            && now()->lessThan($voucher->start_date);
+
+        $isActive = isset($voucher->is_active)
+            ? (bool) $voucher->is_active
+            : (bool) ($voucher->status ?? 1);
+
+        $quantity = (int) ($voucher->quantity ?? 0);
+        $usedCount = (int) ($voucher->used_count ?? 0);
+        $hasRemaining = $quantity <= 0 || $usedCount < $quantity;
 
         $ownsVoucher = UserVoucher::where('user_id', $userId)
             ->where('voucher_id', $voucher->id)
             ->where('is_used', 0)
             ->exists();
 
-        if ($isExpired || !$isActive || !$hasRemaining || !$ownsVoucher) {
+        if ($isExpired || $isNotStarted || ! $isActive || ! $hasRemaining || ! $ownsVoucher) {
             return ['valid' => false, 'message' => 'Mã giảm giá không hợp lệ hoặc đã hết hạn', 'voucher' => $voucher];
         }
 

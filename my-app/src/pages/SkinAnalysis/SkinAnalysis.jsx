@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import './SkinAnalysis.css';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
+import CameraCaptureModal from '../../components/CameraCapture/CameraCaptureModal';
 import { useLanguage } from '../../context/LanguageContext';
 import {
     analyzeAcneImages,
@@ -364,6 +365,9 @@ function SkinAnalysis() {
     const [page, setPage] =
         useState(1);
 
+    const [cameraZoneKey, setCameraZoneKey] =
+        useState(null);
+
     const inputRefs = useRef({});
     const urlsRef = useRef({});
 
@@ -467,6 +471,12 @@ function SkinAnalysis() {
         }
 
         input.click();
+    };
+
+    const handleCameraCapture = (file) => {
+        if (cameraZoneKey) {
+            handleFile(cameraZoneKey, file);
+        }
     };
 
 
@@ -691,9 +701,8 @@ function SkinAnalysis() {
                                 type="button"
                                 className="sa-btn sa-btn-primary"
                                 onClick={() =>
-                                    openPicker(
-                                        firstEmptyZone(),
-                                        true
+                                    setCameraZoneKey(
+                                        firstEmptyZone()
                                     )
                                 }
                             >
@@ -733,6 +742,17 @@ function SkinAnalysis() {
                                 }
                             </span>
                         </div>
+
+                        <CameraCaptureModal
+                            open={Boolean(cameraZoneKey)}
+                            title={
+                                cameraZoneKey
+                                    ? `Chụp ảnh vùng: ${text.zoneLabels[cameraZoneKey]}`
+                                    : 'Chụp ảnh'
+                            }
+                            onCapture={handleCameraCapture}
+                            onClose={() => setCameraZoneKey(null)}
+                        />
 
                         <div className="sa-zone-grid">
                             {ZONES.map((zone) => (

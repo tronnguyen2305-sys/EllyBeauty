@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\PasswordResetCodeMail;
 use App\Mail\WelcomeMail;
 use App\Models\Address;
 use App\Models\User;
@@ -235,6 +236,331 @@ class AuthController extends Controller
                 'error' => config('app.debug') ? $error->getMessage() : null,
             ], 500);
         }
+    }
+
+    /* ================================================================
+     * QUÊN MẬT KHẨU BẰNG MÃ XÁC THỰC EMAIL
+     * ================================================================ */
+
+    /**
+     * Bước 1: Nhận email, tạo mã OTP 6 số và gửi qua email.
+     */
+    public function requestPasswordReset(Request $request): JsonResponse
+    {
+        $email = strtolower(trim((string) $request->input('email')));
+
+        if (!$this->validateNotEmpty([$email])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng nhập email',
+            ], 422);
+        }
+
+        if (!$this->validateEmailFormat($email)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email không đúng định dạng',
+            ], 422);
+        }
+
+        $user = User::findUserByEmail($email);
+
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email này chưa được đăng ký',
+            ], 404);
+        }
+
+        if (!$this->isUserActive($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tài khoản này đã bị vô hiệu hóa',
+            ], 403);
+        }
+
+        if (!Schema::hasTable('password_reset_tokens')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hệ thống chưa có bảng password_reset_tokens',
+            ], 500);
+        }
+
+        $existingReset = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->first();
+
+        if ($existingReset?->created_at) {
+            $createdAt = \Illuminate\Support\Carbon::parse(
+                $existingReset->created_at
+            );
+            $elapsedSeconds = $createdAt->diffInSeconds(now());
+
+            if ($elapsedSeconds < 60) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng chờ trước khi gửi lại mã',
+                    'retry_after' => max(1, 60 - $elapsedSeconds),
+                ], 429);
+            }
+        }
+
+        $verificationCode = (string) random_int(100000, 999999);
+
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $email],
+            [
+                'token' => Hash::make('otp:' . $verificationCode),
+                'created_at' => now(),
+            ]
+        );
+
+        try {
+            Mail::to($user->email)->send(
+                new PasswordResetCodeMail($user, $verificationCode, 10)
+            );
+        } catch (Throwable $mailError) {
+            DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->delete();
+
+            Log::error('PASSWORD RESET MAIL ERROR', [
+                'email' => $email,
+                'message' => $mailError->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Không thể gửi email xác thực. Vui lòng kiểm tra cấu hình email hoặc thử lại sau.',
+                'error' => config('app.debug')
+                    ? $mailError->getMessage()
+                    : null,
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mã xác thực đã được gửi đến email của bạn',
+            'expires_in' => 600,
+            'resend_after' => 60,
+        ]);
+    }
+
+    /**
+     * Bước 2: Kiểm tra OTP, sau đó cấp reset_token dùng một lần.
+     */
+    public function verifyPasswordResetCode(Request $request): JsonResponse
+    {
+        $email = strtolower(trim((string) $request->input('email')));
+        $code = trim((string) $request->input(
+            'code',
+            $request->input('verification_code')
+        ));
+
+        if (!$this->validateNotEmpty([$email, $code])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng nhập đầy đủ email và mã xác thực',
+            ], 422);
+        }
+
+        if (!$this->validateEmailFormat($email)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email không đúng định dạng',
+            ], 422);
+        }
+
+        if (!preg_match('/^[0-9]{6}$/', $code)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mã xác thực phải gồm đúng 6 chữ số',
+            ], 422);
+        }
+
+        $resetRecord = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->first();
+
+        if (!$resetRecord) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mã xác thực không tồn tại hoặc đã được sử dụng',
+            ], 422);
+        }
+
+        if (
+            !$resetRecord->created_at
+            || \Illuminate\Support\Carbon::parse($resetRecord->created_at)
+                ->addMinutes(10)
+                ->isPast()
+        ) {
+            DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->delete();
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Mã xác thực đã hết hạn. Vui lòng gửi mã mới.',
+            ], 422);
+        }
+
+        if (!Hash::check('otp:' . $code, $resetRecord->token)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mã xác thực không chính xác',
+            ], 422);
+        }
+
+        $resetToken = Str::random(64);
+
+        DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->update([
+                'token' => Hash::make('reset:' . $resetToken),
+                'created_at' => now(),
+            ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Xác thực thành công',
+            'reset_token' => $resetToken,
+            'expires_in' => 600,
+        ]);
+    }
+
+    /**
+     * Bước 3: Dùng reset_token để cập nhật mật khẩu và vô hiệu hóa token cũ.
+     */
+    public function submitResetPassword(Request $request): JsonResponse
+    {
+        $email = strtolower(trim((string) $request->input('email')));
+        $resetToken = trim((string) $request->input(
+            'reset_token',
+            $request->input('token')
+        ));
+        $password = (string) $request->input(
+            'password',
+            $request->input('new_password')
+        );
+        $passwordConfirmation = (string) $request->input(
+            'password_confirmation',
+            $request->input('confirm_password')
+        );
+
+        if (!$this->validateNotEmpty([
+            $email,
+            $resetToken,
+            $password,
+            $passwordConfirmation,
+        ])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng điền đầy đủ thông tin',
+            ], 422);
+        }
+
+        if (!$this->validateEmailFormat($email)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email không đúng định dạng',
+            ], 422);
+        }
+
+        if (!$this->validatePasswordStrength($password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt',
+            ], 422);
+        }
+
+        if (!$this->validatePasswordMatch($password, $passwordConfirmation)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mật khẩu xác nhận không khớp',
+            ], 422);
+        }
+
+        $resetRecord = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->first();
+
+        if (
+            !$resetRecord
+            || !$resetRecord->created_at
+            || \Illuminate\Support\Carbon::parse($resetRecord->created_at)
+                ->addMinutes(10)
+                ->isPast()
+        ) {
+            DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->delete();
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại.',
+            ], 422);
+        }
+
+        if (!Hash::check('reset:' . $resetToken, $resetRecord->token)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Phiên đặt lại mật khẩu không hợp lệ',
+            ], 422);
+        }
+
+        $user = User::findUserByEmail($email);
+
+        if (!$user) {
+            DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->delete();
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Tài khoản không tồn tại',
+            ], 404);
+        }
+
+        try {
+            DB::transaction(function () use ($user, $password, $email): void {
+                if (method_exists($user, 'updatePassword')) {
+                    $user->updatePassword($password);
+                } else {
+                    $user->password = Hash::make($password);
+                    $user->saveOrFail();
+                }
+
+                if (method_exists($user, 'invalidateAllSessions')) {
+                    $user->invalidateAllSessions();
+                } else {
+                    $this->revokeToken($user);
+                }
+
+                DB::table('password_reset_tokens')
+                    ->where('email', $email)
+                    ->delete();
+            });
+        } catch (Throwable $error) {
+            Log::error('RESET PASSWORD ERROR', [
+                'email' => $email,
+                'message' => $error->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Không thể đặt lại mật khẩu lúc này',
+                'error' => config('app.debug')
+                    ? $error->getMessage()
+                    : null,
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.',
+            'requires_relogin' => true,
+        ]);
     }
 
     /* ================================================================

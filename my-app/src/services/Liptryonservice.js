@@ -1,7 +1,7 @@
 
 
 const LIP_AI_URL =
-    import.meta.env.VITE_LIP_AI_URL || 'https://ellybeauty-lip-ai.onrender.com';
+    import.meta.env.VITE_LIP_AI_URL || 'http://127.0.0.1:8002';
 
 /**
  * Gửi 1 ảnh khuôn mặt lên lipstick_service để nhận về mask vùng môi.
