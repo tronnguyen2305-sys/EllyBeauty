@@ -547,24 +547,25 @@ def analyze_acne(
     request: Request,
     file: UploadFile = File(...),
     conf: float = Form(0.25),
-    imgsz: int = Form(960),
-    save_image: bool = Form(True),
-) -> dict[str, Any]:
+    imgsz: int = Form(320),
+    save_image: bool = Form(False),
+)-> dict[str, Any]:
     validate_predict_args(conf, imgsz)
 
     image = decode_upload(file)
 
     with model_lock:
         results = model.predict(
-            source=image,
-            imgsz=imgsz,
-            conf=conf,
-            iou=0.5,
-            max_det=500,
-            device=DEVICE,
-            save=False,
-            verbose=False,
-        )
+        source=image,
+        imgsz=imgsz,
+        conf=conf,
+        iou=0.5,
+        max_det=200,
+        device="cpu",
+        save=False,
+        verbose=False,
+        batch=1,
+    )
 
     if not results:
         raise HTTPException(
@@ -603,8 +604,8 @@ def analyze_multiple_acne_images(
     files: list[UploadFile] = File(...),
     zones: str = Form(...),
     conf: float = Form(0.25),
-    imgsz: int = Form(960),
-    save_image: bool = Form(True),
+    imgsz: int = Form(320),
+    save_image: bool = Form(False),
 ) -> dict[str, Any]:
     validate_predict_args(conf, imgsz)
 
