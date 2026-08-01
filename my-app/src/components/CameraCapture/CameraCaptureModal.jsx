@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import './CameraCaptureModal.css';
+import "./CameraCaptureModal.css";
 
 /**
  * Modal mở camera thật của thiết bị (qua getUserMedia) để chụp ảnh trực tiếp,

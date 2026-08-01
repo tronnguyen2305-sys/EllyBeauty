@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import './LipstickTryOn.css';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
-import CameraCaptureModal from '../../components/CameraCapture/CameraCaptureModal';
+import CameraCaptureModal from "../../components/CameraCapture/CameraCaptureModal";
 import { fetchLipstickCatalog } from '../../services/lipstickCatalogService';
 import { analyzeLips } from '../../services/lipTryOnService';
 import { addToCart } from '../../services/cartService';
