@@ -248,7 +248,7 @@ function FooterInfoPage({ pageType }) {
 
     const storeAddress =
         import.meta.env.VITE_STORE_ADDRESS ||
-        '346 Bến Vân Đồn, Quận 4, TP. Hồ Chí Minh';
+        '1168 Lê Văn Lương, Nhà Bè, TP. Hồ Chí Minh';
     const hotline = import.meta.env.VITE_HOTLINE || '0352048502';
     const contactEmail =
         import.meta.env.VITE_CONTACT_EMAIL ||
