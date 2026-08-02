@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 
@@ -409,7 +410,7 @@ class ProductController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'tenSP'      => ['required', 'string', 'max:255'],
-            'tenSP_en' => ['nullable', 'string', 'max:255'],
+            'tenSP_en'   => ['nullable', 'string', 'max:255'],
             'danhMuc'    => ['required', 'integer', 'exists:categories,id'],
             'thuongHieu' => ['required', 'integer', 'exists:brands,id'],
             'moTa'       => ['nullable', 'string'],
@@ -428,11 +429,13 @@ class ProductController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
             ], 422);
         }
 
         $images = $request->file('images', []);
         $imageCheck = Product::validateImages($images);
+
         if (!$imageCheck['valid']) {
             return response()->json([
                 'success' => false,
@@ -440,30 +443,53 @@ class ProductController extends Controller
             ], 422);
         }
 
-        $product = Product::saveProduct(
-            $request->input('tenSP'),
-            $request->input('tenSP_en'),
-            $request->input('danhMuc'),
-            $request->input('thuongHieu'),
-            $request->input('moTa'),
-            $request->input('giaBan'),
-            $request->input('soLuong'),
-            $request->input('trangThai'),
-            $images,
-            $request->input('bienThe')
-        );
+        try {
+            $product = Product::saveProduct(
+                $request->input('tenSP'),
+                $request->input('tenSP_en'),
+                $request->input('danhMuc'),
+                $request->input('thuongHieu'),
+                $request->input('moTa'),
+                $request->input('giaBan'),
+                $request->input('soLuong'),
+                $request->input('trangThai'),
+                $images,
+                $request->input('bienThe')
+            );
 
-        $product = $this->saveProductDetailFields($product, [
-            'short_description' => $request->input('moTaNgan'),
-            'ingredients' => $request->input('thanhPhan'),
-            'usage' => $request->input('huongDan'),
-        ]);
+            $product = $this->saveProductDetailFields($product, [
+                'short_description' => $request->input('moTaNgan'),
+                'ingredients'       => $request->input('thanhPhan'),
+                'usage'             => $request->input('huongDan'),
+            ]);
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Thêm sản phẩm thành công',
-            'product' => $this->formatAdminProduct($product, true),
-        ], 201);
+            return response()->json([
+                'success' => true,
+                'message' => 'Thêm sản phẩm thành công',
+                'product' => $this->formatAdminProduct($product, true),
+            ], 201);
+        } catch (\Throwable $exception) {
+            $errorId = (string) \Illuminate\Support\Str::uuid();
+
+            Log::error('ADMIN CREATE PRODUCT ERROR', [
+                'error_id' => $errorId,
+                'message'  => $exception->getMessage(),
+                'class'    => get_class($exception),
+                'file'     => $exception->getFile(),
+                'line'     => $exception->getLine(),
+                'trace'    => $exception->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success'     => false,
+                'message'     => 'Không thể thêm sản phẩm.',
+                'error_id'    => $errorId,
+                'error'       => $exception->getMessage(),
+                'error_class' => get_class($exception),
+                'error_file'  => basename($exception->getFile()),
+                'error_line'  => $exception->getLine(),
+            ], 500);
+        }
     }
 
     /**
