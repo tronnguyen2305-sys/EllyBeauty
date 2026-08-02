@@ -223,34 +223,99 @@ class Product extends Model
      * Entity method theo sơ đồ Thêm sản phẩm:
      * saveProduct(tenSP, tenSP_en, danhMuc, thuongHieu, moTa, giaBan, soLuong, trangThai, images, bienThe)
      */
-    public static function saveProduct($tenSP, $tenSP_en, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, array $images = [], $bienThe = null): self
-    {
-        return DB::transaction(function () use ($tenSP, $tenSP_en, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, $images, $bienThe) {
-            $productData = [
-                'name' => $tenSP,
-                'category_id' => $danhMuc,
-                'brand_id' => $thuongHieu,
-                'description' => $moTa,
-                'price' => $giaBan,
-            ];
-            if (Schema::hasColumn('products', 'name_en')) {
-                $productData['name_en'] = $tenSP_en;
-            }
+    public static function saveProduct(
+    $tenSP,
+    $tenSP_en,
+    $danhMuc,
+    $thuongHieu,
+    $moTa,
+    $giaBan,
+    $soLuong,
+    $trangThai,
+    array $images = [],
+    $bienThe = null
+): self {
+    return DB::transaction(function () use (
+        $tenSP,
+        $tenSP_en,
+        $danhMuc,
+        $thuongHieu,
+        $moTa,
+        $giaBan,
+        $soLuong,
+        $trangThai,
+        $images,
+        $bienThe
+    ) {
+        $productData = [
+            'name' => trim((string) $tenSP),
+            'category_id' => (int) $danhMuc,
+            'brand_id' => (int) $thuongHieu,
+            'description' => $moTa,
+            'price' => (float) $giaBan,
+        ];
 
-            static::putQuantityIntoData($productData, $soLuong);
-            static::putStatusIntoData($productData, $trangThai);
+        /*
+         * Chỉ ghi name_en khi database thật sự có cột.
+         * Nếu ô tiếng Anh trống, dùng tên tiếng Việt để tránh lỗi
+         * cột name_en NOT NULL trên database production.
+         */
+        if (Schema::hasColumn('products', 'name_en')) {
+            $englishName = trim((string) $tenSP_en);
 
-            if (Schema::hasColumn('products', 'created_at')) $productData['created_at'] = now();
-            if (Schema::hasColumn('products', 'updated_at')) $productData['updated_at'] = now();
+            $productData['name_en'] = $englishName !== ''
+                ? $englishName
+                : trim((string) $tenSP);
+        }
 
-            $productId = DB::table('products')->insertGetId($productData);
+        if (Schema::hasColumn('products', 'stock_count')) {
+            $productData['stock_count'] = (int) $soLuong;
+        } elseif (Schema::hasColumn('products', 'quantity')) {
+            $productData['quantity'] = (int) $soLuong;
+        } elseif (Schema::hasColumn('products', 'stock')) {
+            $productData['stock'] = (int) $soLuong;
+        }
 
-            static::storeImagesForProduct($productId, $images);
-            static::saveBienTheIfSupported($productId, $bienThe);
+        if (Schema::hasColumn('products', 'is_active')) {
+            $productData['is_active'] =
+                $trangThai === 'active' ? 1 : 0;
+        }
 
-            return static::with(['brand', 'category', 'images'])->findOrFail($productId);
-        });
-    }
+        if (Schema::hasColumn('products', 'status')) {
+            $productData['status'] =
+                $trangThai === 'active'
+                    ? 'active'
+                    : 'inactive';
+        }
+
+        if (Schema::hasColumn('products', 'created_at')) {
+            $productData['created_at'] = now();
+        }
+
+        if (Schema::hasColumn('products', 'updated_at')) {
+            $productData['updated_at'] = now();
+        }
+
+        $productId = DB::table('products')
+            ->insertGetId($productData);
+
+        static::storeImagesForProduct(
+            $productId,
+            $images
+        );
+
+        static::saveBienTheIfSupported(
+            $productId,
+            $bienThe
+        );
+
+        return static::with([
+            'brand',
+            'category',
+            'images',
+        ])->findOrFail($productId);
+    });
+}
 
     /**
      * Entity method theo sơ đồ Cập nhật sản phẩm:
