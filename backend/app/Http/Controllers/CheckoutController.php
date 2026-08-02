@@ -388,39 +388,88 @@ class CheckoutController extends Controller
     public function vnpayReturn(Request $request)
     {
         $inputData = $this->extractVnpayData($request);
-        $validSignature = $this->validateVnpaySignature($inputData);
         $transactionRef = (string) ($inputData['vnp_TxnRef'] ?? '');
         $responseCode = (string) ($inputData['vnp_ResponseCode'] ?? '99');
         $transactionStatus = (string) ($inputData['vnp_TransactionStatus'] ?? '99');
 
-        if ($validSignature) {
-            // Return có chữ ký hợp lệ. Ghi nhận cả thành công lẫn thất bại theo cách idempotent;
-            // khi triển khai thật, IPN vẫn là kênh xác nhận server-to-server chính.
-            $this->confirmVnpayPayment($inputData);
+        $validSignature = false;
+        $confirmationCode = '99';
+        $order = null;
+        $callbackError = null;
+
+        /*
+         * Không để lỗi database/cấu hình biến thành trang 500 của trình duyệt.
+         * Dù xác nhận thanh toán có lỗi, khách vẫn được chuyển về React để xem trạng thái.
+         */
+        try {
+            $validSignature = $this->validateVnpaySignature($inputData);
+
+            if ($validSignature) {
+                $confirmation = $this->confirmVnpayPayment($inputData);
+                $confirmationCode = (string) ($confirmation['RspCode'] ?? '99');
+            } else {
+                $confirmationCode = '97';
+            }
+
+            // Tương thích database mới và database production cũ chưa có transaction_ref.
+            $payment = $this->findVnpayPayment($transactionRef);
+            $order = $payment
+                ? DB::table('orders')->where('id', $payment->order_id)->first()
+                : null;
+        } catch (\Throwable $exception) {
+            $callbackError = 'callback_exception';
+
+            // Log không được phép làm hỏng luồng redirect nếu filesystem/log channel gặp lỗi.
+            try {
+                Log::error('VNPAY return error', [
+                    'message' => $exception->getMessage(),
+                    'file' => $exception->getFile(),
+                    'line' => $exception->getLine(),
+                    'transaction_ref' => $transactionRef,
+                ]);
+            } catch (\Throwable) {
+                // Bỏ qua lỗi ghi log để vẫn chuyển người dùng về frontend.
+            }
         }
 
-        $payment = DB::table('payments')->where('transaction_ref', $transactionRef)->first();
-        $order = $payment
-            ? DB::table('orders')->where('id', $payment->order_id)->first()
-            : null;
+        $displayStatus = 'failed';
 
-        $displayStatus = $validSignature
-            && $responseCode === '00'
-            && $transactionStatus === '00'
+        if ($validSignature && $responseCode === '00' && $transactionStatus === '00') {
+            // 00: vừa xác nhận thành công; 02: giao dịch đã được xác nhận trước đó.
+            $displayStatus = in_array($confirmationCode, ['00', '02'], true)
                 ? 'success'
-                : 'failed';
+                : 'pending';
+        }
 
-        $query = http_build_query([
+        $queryData = [
             'order_id' => $order->id ?? '',
             'order_code' => $order->order_code ?? '',
             'payment_method' => 'vnpay',
             'status' => $displayStatus,
             'vnp_response_code' => $responseCode,
             'signature' => $validSignature ? 'valid' : 'invalid',
-        ]);
+            'confirmation_code' => $confirmationCode,
+        ];
+
+        if ($callbackError !== null) {
+            $queryData['callback_error'] = $callbackError;
+        }
+
+        $frontendUrl = trim((string) config('elly.frontend_url'));
+
+        // Fallback tránh RedirectResponse nhận URL rỗng/sai cấu hình và gây 500.
+        if ($frontendUrl === '' || ! preg_match('#^https?://#i', $frontendUrl)) {
+            $frontendUrl = trim((string) config('app.url'));
+        }
+
+        if ($frontendUrl === '' || ! preg_match('#^https?://#i', $frontendUrl)) {
+            $frontendUrl = $request->getSchemeAndHttpHost();
+        }
 
         return redirect()->away(
-            rtrim((string) config('elly.frontend_url'), '/') . '/checkout-success?' . $query
+            rtrim($frontendUrl, '/')
+            . '/checkout-success?'
+            . http_build_query($queryData)
         );
     }
 
@@ -585,10 +634,7 @@ class CheckoutController extends Controller
         DB::beginTransaction();
 
         try {
-            $payment = DB::table('payments')
-                ->where('transaction_ref', $transactionRef)
-                ->lockForUpdate()
-                ->first();
+            $payment = $this->findVnpayPayment($transactionRef, true);
 
             if (! $payment) {
                 DB::rollBack();
@@ -624,7 +670,12 @@ class CheckoutController extends Controller
             return ['RspCode' => '00', 'Message' => 'Confirm success'];
         } catch (\Throwable $exception) {
             DB::rollBack();
-            Log::error('VNPAY confirmation error', ['message' => $exception->getMessage()]);
+            Log::error('VNPAY confirmation error', [
+                'message' => $exception->getMessage(),
+                'file' => $exception->getFile(),
+                'line' => $exception->getLine(),
+                'transaction_ref' => $transactionRef,
+            ]);
 
             return ['RspCode' => '99', 'Message' => 'Unknown error'];
         }
@@ -651,11 +702,23 @@ class CheckoutController extends Controller
 
         DB::table('payments')->where('id', $payment->id)->update($update);
 
-        // Thanh toán xong chỉ chuyển sang processing, không tự đánh dấu completed.
-        DB::table('orders')
-            ->where('id', $payment->order_id)
-            ->where('status', 'pending')
-            ->update(['status' => 'processing']);
+        // Thanh toán đã ghi nhận thành công. Việc đổi trạng thái đơn không được phép
+        // làm rollback giao dịch nếu database production dùng ENUM trạng thái khác.
+        try {
+            DB::table('orders')
+                ->where('id', $payment->order_id)
+                ->where('status', 'pending')
+                ->update(['status' => 'processing']);
+        } catch (\Throwable $exception) {
+            try {
+                Log::warning('Không cập nhật được order.status sau thanh toán VNPAY', [
+                    'order_id' => $payment->order_id,
+                    'message' => $exception->getMessage(),
+                ]);
+            } catch (\Throwable) {
+                // Không làm hỏng quá trình xác nhận thanh toán chỉ vì lỗi ghi log.
+            }
+        }
     }
 
     private function expirePaymentIfNeeded(int $paymentId): void
@@ -928,6 +991,72 @@ class CheckoutController extends Controller
         return Str::upper(Str::ascii($orderCode));
     }
 
+    /**
+     * Tìm payment VNPAY tương thích database mới và database production cũ.
+     *
+     * - Nếu có cột transaction_ref: ưu tiên tìm theo transaction_ref.
+     * - Nếu không có cột hoặc bản ghi cũ chưa lưu transaction_ref:
+     *   tách order_id từ vnp_TxnRef rồi tìm payment mới nhất của đơn.
+     */
+    private function findVnpayPayment(string $transactionRef, bool $lockForUpdate = false): ?object
+    {
+        $transactionRef = trim($transactionRef);
+
+        if ($transactionRef === '') {
+            return null;
+        }
+
+        if (Schema::hasColumn('payments', 'transaction_ref')) {
+            $queryByReference = DB::table('payments')
+                ->where('transaction_ref', $transactionRef)
+                ->orderByDesc('id');
+
+            if ($lockForUpdate) {
+                $queryByReference->lockForUpdate();
+            }
+
+            $payment = $queryByReference->first();
+
+            if ($payment) {
+                return $payment;
+            }
+        }
+
+        $orderId = $this->orderIdFromTransactionRef($transactionRef);
+
+        if ($orderId === null) {
+            return null;
+        }
+
+        $queryByOrder = DB::table('payments')
+            ->where('order_id', $orderId)
+            ->orderByDesc('id');
+
+        if ($lockForUpdate) {
+            $queryByOrder->lockForUpdate();
+        }
+
+        return $queryByOrder->first();
+    }
+
+    /**
+     * vnp_TxnRef được sinh theo dạng:
+     * PAY + YYYYMMDDHHMMSS + order_id 6 chữ số + 3 số ngẫu nhiên.
+     *
+     * Ví dụ:
+     * PAY20260801151145 000045 430
+     */
+    private function orderIdFromTransactionRef(string $transactionRef): ?int
+    {
+        if (! preg_match('/^PAY\d{14}(\d{6})\d{3}$/', $transactionRef, $matches)) {
+            return null;
+        }
+
+        $orderId = (int) $matches[1];
+
+        return $orderId > 0 ? $orderId : null;
+    }
+
     private function buildVietQrUrl(string $transferContent, float $amount): string
     {
         $bankId = trim((string) config('elly.bank.id'));
@@ -1007,17 +1136,23 @@ class CheckoutController extends Controller
 
     private function validateVnpaySignature(array $inputData): bool
     {
-        $receivedHash = (string) ($inputData['vnp_SecureHash'] ?? '');
+        $receivedHash = strtolower(trim((string) ($inputData['vnp_SecureHash'] ?? '')));
+        $hashSecret = trim((string) config('elly.vnpay.hash_secret'));
+
+        if ($receivedHash === '' || $hashSecret === '') {
+            return false;
+        }
+
         unset($inputData['vnp_SecureHash'], $inputData['vnp_SecureHashType']);
         ksort($inputData);
 
-        $calculatedHash = hash_hmac(
+        $calculatedHash = strtolower(hash_hmac(
             'sha512',
             $this->buildVnpayHashData($inputData),
-            (string) config('elly.vnpay.hash_secret')
-        );
+            $hashSecret
+        ));
 
-        return $receivedHash !== '' && hash_equals($calculatedHash, $receivedHash);
+        return hash_equals($calculatedHash, $receivedHash);
     }
 
     private function buildVnpayHashData(array $data): string

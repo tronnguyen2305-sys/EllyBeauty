@@ -266,7 +266,7 @@ return [
 
         'return_url' => env(
             'VNPAY_RETURN_URL',
-            'http://127.0.0.1:8000/api/payments/vnpay/return'
+            'https://ellybeauty-api.onrender.com/api/payments/vnpay/return'
         ),
 
         'expire_minutes' => max(
