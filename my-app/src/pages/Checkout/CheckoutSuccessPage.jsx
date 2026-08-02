@@ -85,6 +85,7 @@ function CheckoutSuccessPage() {
         if (!cancelled && response.success) {
           setPaymentInfo((previous) => {
             const apiData = response.data || {};
+
             const resolvedQrUrl =
               apiData.bank_qr_url ||
               apiData.qr_url ||
@@ -92,11 +93,17 @@ function CheckoutSuccessPage() {
               previous?.qr_url ||
               '';
 
+            const resolvedExpiresAt =
+              apiData.expires_at ||
+              previous?.expires_at ||
+              null;
+
             return {
               ...previous,
               ...apiData,
               qr_url: resolvedQrUrl,
               bank_qr_url: resolvedQrUrl,
+              expires_at: resolvedExpiresAt,
             };
           });
           setQrLoadError(false);
@@ -141,6 +148,7 @@ function CheckoutSuccessPage() {
         if (!cancelled && response.success) {
           setPaymentInfo((previous) => {
             const apiData = response.data || {};
+
             const resolvedQrUrl =
               apiData.bank_qr_url ||
               apiData.qr_url ||
@@ -148,11 +156,17 @@ function CheckoutSuccessPage() {
               previous?.qr_url ||
               '';
 
+            const resolvedExpiresAt =
+              apiData.expires_at ||
+              previous?.expires_at ||
+              null;
+
             return {
               ...previous,
               ...apiData,
               qr_url: resolvedQrUrl,
               bank_qr_url: resolvedQrUrl,
+              expires_at: resolvedExpiresAt,
             };
           });
           setPaymentError('');
