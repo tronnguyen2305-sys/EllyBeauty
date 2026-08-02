@@ -1,14 +1,4 @@
-$defaultStoreAddress = '1168 Lê Văn Lương, Nhà Bè, Thành phố Hồ Chí Minh, Việt Nam';
-
-$storeAddress = trim((string) env('STORE_ADDRESS', ''));
-if ($storeAddress === '') {
-    $storeAddress = $defaultStoreAddress;
-}
-
-$openRouteServiceApiKey = trim((string) env('OPENROUTESERVICE_API_KEY', ''));
-
-$storeLongitude = trim((string) env('STORE_LONGITUDE', ''));
-$storeLatitude = trim((string) env('STORE_LATITUDE', ''));
+<?php
 
 return [
     /*
@@ -22,13 +12,6 @@ return [
     ),
 
     /*
-    | Tương thích với ShippingFeeService phiên bản cũ từng đọc key phẳng.
-    | Phiên bản mới dùng elly.store.address và elly.shipping.*.
-    */
-    'store_address' => $storeAddress,
-    'openrouteservice_api_key' => $openRouteServiceApiKey,
-
-    /*
     |--------------------------------------------------------------------------
     | Thông tin cửa hàng
     |--------------------------------------------------------------------------
@@ -38,7 +21,11 @@ return [
     |
     */
     'store' => [
-        'address' => $storeAddress,
+        'address' => env(
+            'STORE_ADDRESS',
+            '1168 Lê Văn Lương, Nhà Bè, '
+            . 'Thành phố Hồ Chí Minh, Việt Nam'
+        ),
 
         /*
         |--------------------------------------------------------------------------
@@ -49,9 +36,13 @@ return [
         | dẫn đến tọa độ không hợp lệ.
         |
         */
-        'longitude' => $storeLongitude !== '' ? $storeLongitude : null,
+        'longitude' => env(
+            'STORE_LONGITUDE'
+        ),
 
-        'latitude' => $storeLatitude !== '' ? $storeLatitude : null,
+        'latitude' => env(
+            'STORE_LATITUDE'
+        ),
     ],
 
     /*
@@ -65,7 +56,9 @@ return [
         | OpenRouteService API key
         |--------------------------------------------------------------------------
         */
-        'openrouteservice_api_key' => $openRouteServiceApiKey,
+        'openrouteservice_api_key' => env(
+            'OPENROUTESERVICE_API_KEY'
+        ),
 
         /*
         |--------------------------------------------------------------------------
@@ -273,7 +266,7 @@ return [
 
         'return_url' => env(
             'VNPAY_RETURN_URL',
-            'https://ellybeauty-api.onrender.com/api/payments/vnpay/return'
+            'http://127.0.0.1:8000/api/payments/vnpay/return'
         ),
 
         'expire_minutes' => max(
