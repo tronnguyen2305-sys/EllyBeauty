@@ -1,8 +1,11 @@
 import axios from 'axios';
-import { API_URL as CONFIG_API_URL } from '../config/apiConfig';
 
-export const API_URL = CONFIG_API_URL;
-export const API_BASE_URL = CONFIG_API_URL;
+export const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  'https://ellybeauty-api.onrender.com/api'
+).replace(/\/+$/, '');
+
+export const API_BASE_URL = API_URL;
 
 const api = axios.create({
   baseURL: API_URL,
