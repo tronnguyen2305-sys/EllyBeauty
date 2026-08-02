@@ -288,6 +288,7 @@ class CheckoutController extends Controller
                     'payment' => [
                         'status' => $paymentStatus,
                         'qr_url' => $qrUrl,
+                        'bank_qr_url' => $validated['payment_method'] === 'bank' ? $qrUrl : null,
                         'expires_at' => $paymentExpiresAt?->toIso8601String(),
                         'bank_name' => config('elly.bank.name'),
                         'bank_account_no' => config('elly.bank.account_no'),
@@ -355,6 +356,48 @@ class CheckoutController extends Controller
         $method = DB::table('payment_methods')->where('id', $payment->method_id)->first();
         $provider = $payment->provider ?? $method->code ?? $this->providerFromMethodName($method->name ?? '');
 
+        /*
+         * Luôn dựng lại VietQR khi đọc trạng thái thanh toán ngân hàng.
+         * Database production cũ có thể chưa có cột payments.qr_url, vì vậy nếu chỉ
+         * đọc $payment->qr_url thì React nhận null và toàn bộ khung QR bị ẩn.
+         */
+        $bankTransferContent = $provider === 'bank'
+            ? (($payment->bank_transfer_content ?? null) ?: $this->bankTransferContent($order->order_code))
+            : null;
+        $resolvedQrUrl = $payment->qr_url ?? null;
+
+        if ($provider === 'bank') {
+            try {
+                $resolvedQrUrl = $this->buildVietQrUrl(
+                    (string) $bankTransferContent,
+                    (float) $payment->amount
+                );
+
+                // Lưu lại khi database mới có cột qr_url; database cũ vẫn hoạt động
+                // vì URL đã được tạo trực tiếp và trả về trong response hiện tại.
+                if (Schema::hasColumn('payments', 'qr_url')
+                    && empty($payment->qr_url)
+                    && $resolvedQrUrl !== '') {
+                    DB::table('payments')
+                        ->where('id', $payment->id)
+                        ->update(['qr_url' => $resolvedQrUrl]);
+                }
+            } catch (\Throwable $exception) {
+                // Nếu bản ghi cũ đã có URL thì vẫn dùng URL đó; chỉ ghi log khi không có fallback.
+                if (empty($resolvedQrUrl)) {
+                    try {
+                        Log::warning('Không tạo được VietQR khi đọc paymentInfo', [
+                            'order_id' => $orderId,
+                            'payment_id' => $payment->id,
+                            'message' => $exception->getMessage(),
+                        ]);
+                    } catch (\Throwable) {
+                        // Không làm hỏng API chỉ vì lỗi ghi log.
+                    }
+                }
+            }
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -366,7 +409,8 @@ class CheckoutController extends Controller
                 'raw_payment_status' => $payment->status,
                 'payment_method' => $method->name ?? strtoupper($provider),
                 'payment_method_key' => $provider,
-                'qr_url' => $payment->qr_url ?? null,
+                'qr_url' => $resolvedQrUrl,
+                'bank_qr_url' => $provider === 'bank' ? $resolvedQrUrl : null,
                 'payment_url' => $payment->payment_url ?? null,
                 'expires_at' => ! empty($payment->expires_at)
                     ? Carbon::parse($payment->expires_at, 'Asia/Ho_Chi_Minh')->toIso8601String()
@@ -377,9 +421,7 @@ class CheckoutController extends Controller
                 'bank_name' => $provider === 'bank' ? config('elly.bank.name') : null,
                 'bank_account_no' => $provider === 'bank' ? config('elly.bank.account_no') : null,
                 'bank_account_name' => $provider === 'bank' ? config('elly.bank.account_name') : null,
-                'transfer_content' => $provider === 'bank'
-                    ? ($payment->bank_transfer_content ?? $this->bankTransferContent($order->order_code))
-                    : null,
+                'transfer_content' => $bankTransferContent,
             ],
         ]);
     }

@@ -60,6 +60,7 @@ function CheckoutSuccessPage() {
   const [paymentError, setPaymentError] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [copied, setCopied] = useState('');
+  const [qrLoadError, setQrLoadError] = useState(false);
 
   const effectivePaymentMethod =
     paymentInfo?.payment_method_key || initialPaymentMethod;
@@ -82,7 +83,23 @@ function CheckoutSuccessPage() {
         const response = await getCheckoutPayment(orderId);
 
         if (!cancelled && response.success) {
-          setPaymentInfo(response.data);
+          setPaymentInfo((previous) => {
+            const apiData = response.data || {};
+            const resolvedQrUrl =
+              apiData.bank_qr_url ||
+              apiData.qr_url ||
+              previous?.bank_qr_url ||
+              previous?.qr_url ||
+              '';
+
+            return {
+              ...previous,
+              ...apiData,
+              qr_url: resolvedQrUrl,
+              bank_qr_url: resolvedQrUrl,
+            };
+          });
+          setQrLoadError(false);
           setPaymentError('');
         }
       } catch (requestError) {
@@ -122,7 +139,22 @@ function CheckoutSuccessPage() {
         const response = await getCheckoutPayment(orderId);
 
         if (!cancelled && response.success) {
-          setPaymentInfo(response.data);
+          setPaymentInfo((previous) => {
+            const apiData = response.data || {};
+            const resolvedQrUrl =
+              apiData.bank_qr_url ||
+              apiData.qr_url ||
+              previous?.bank_qr_url ||
+              previous?.qr_url ||
+              '';
+
+            return {
+              ...previous,
+              ...apiData,
+              qr_url: resolvedQrUrl,
+              bank_qr_url: resolvedQrUrl,
+            };
+          });
           setPaymentError('');
         }
       } catch (requestError) {
@@ -193,6 +225,12 @@ function CheckoutSuccessPage() {
 
   const isBankPending = effectivePaymentMethod === 'bank' && status === 'pending';
   const isVnpayPending = effectivePaymentMethod === 'vnpay' && status === 'pending';
+  const bankQrUrl =
+    paymentInfo?.bank_qr_url ||
+    paymentInfo?.qr_url ||
+    initialPayment?.bank_qr_url ||
+    initialPayment?.qr_url ||
+    '';
 
   const heading =
     status === 'paid'
@@ -268,17 +306,28 @@ function CheckoutSuccessPage() {
             </strong>
           </div>
 
-          {isBankPending && paymentInfo?.qr_url && (
+          {isBankPending && (
             <section className="bank-payment-panel">
               <div className="payment-countdown">
                 Thời gian còn lại: <strong>{countdownText}</strong>
               </div>
 
-              <img
-                className="bank-qr-image"
-                src={paymentInfo.qr_url}
-                alt={`QR thanh toán đơn ${orderCode}`}
-              />
+              {bankQrUrl && !qrLoadError ? (
+                <img
+                  className="bank-qr-image"
+                  src={bankQrUrl}
+                  alt={`QR thanh toán đơn ${paymentInfo?.order_code || orderCode}`}
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setQrLoadError(false)}
+                  onError={() => setQrLoadError(true)}
+                />
+              ) : (
+                <div className="payment-status-error">
+                  Không tải được mã QR tự động. Hãy tải lại trang sau khi backend được triển khai,
+                  đồng thời kiểm tra cấu hình BANK_ID, BANK_ACCOUNT_NO và BANK_ACCOUNT_NAME.
+                </div>
+              )}
 
               <div className="bank-payment-details">
                 <div>
