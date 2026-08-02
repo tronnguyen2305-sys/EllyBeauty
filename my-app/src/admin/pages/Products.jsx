@@ -242,7 +242,7 @@ export default function Products() {
         const keyword = search.toLowerCase();
         return (
             (p.name || '').toLowerCase().includes(keyword) ||
-            
+
             (p.sku || '').toLowerCase().includes(keyword) ||
             (p.category || '').toLowerCase().includes(keyword) ||
             (p.brand || '').toLowerCase().includes(keyword)
@@ -496,7 +496,13 @@ export default function Products() {
         }
 
         setImageError('');
-        setImages(validFiles);
+
+        setAddForm((form) => ({
+            ...form,
+            images: validFiles,
+        }));
+
+        setShowVariantForm(validFiles.length > 0);
     };
 
     const openAddProduct = async () => {
@@ -594,7 +600,7 @@ export default function Products() {
                                 <th>ID</th>
                                 <th>Ảnh</th>
                                 <th>Tên sản phẩm</th>
-                                
+
                                 <th>Thương hiệu</th>
                                 <th>Giá</th>
                                 <th>Tồn kho</th>
@@ -1006,7 +1012,7 @@ export default function Products() {
                     )}
                 >
                     <p>Bạn có chắc muốn xoá <strong>{deleteProduct.name}</strong>?</p>
-                    
+
                 </Modal>
             )}
         </>

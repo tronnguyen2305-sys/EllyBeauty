@@ -124,7 +124,7 @@ class Product extends Model
             ->get();
     }
 
-  
+
     public static function getBrands()
     {
         if (!Schema::hasTable('brands')) {
@@ -228,12 +228,14 @@ class Product extends Model
         return DB::transaction(function () use ($tenSP, $tenSP_en, $danhMuc, $thuongHieu, $moTa, $giaBan, $soLuong, $trangThai, $images, $bienThe) {
             $productData = [
                 'name' => $tenSP,
-                'name_en' => $tenSP_en,
                 'category_id' => $danhMuc,
                 'brand_id' => $thuongHieu,
                 'description' => $moTa,
                 'price' => $giaBan,
             ];
+            if (Schema::hasColumn('products', 'name_en')) {
+                $productData['name_en'] = $tenSP_en;
+            }
 
             static::putQuantityIntoData($productData, $soLuong);
             static::putStatusIntoData($productData, $trangThai);
