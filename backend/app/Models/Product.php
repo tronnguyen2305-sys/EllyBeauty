@@ -267,6 +267,25 @@ class Product extends Model
                     ? $englishName
                     : trim((string) $tenSP);
             }
+            /*
+ * Khởi tạo các cột nội dung không cho phép NULL trên database production.
+ * Controller sẽ cập nhật mô tả ngắn, thành phần và hướng dẫn sau khi tạo.
+ */
+            $initialTextColumns = [
+                'description_en' => trim((string) $moTa),
+                'short_description' => '',
+                'short_description_en' => '',
+                'ingredients' => '',
+                'ingredients_en' => '',
+                'usage' => '',
+                'usage_en' => '',
+            ];
+
+            foreach ($initialTextColumns as $column => $value) {
+                if (Schema::hasColumn('products', $column)) {
+                    $productData[$column] = $value;
+                }
+            }
 
             if (Schema::hasColumn('products', 'stock_count')) {
                 $productData['stock_count'] = (int) $soLuong;
