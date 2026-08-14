@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import './SkinAnalysis.css';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
-import CameraCaptureModal from "../../components/CameraCapture/CameraCaptureModal";
+import CameraCaptureModal from '../../components/CameraCapture/CameraCaptureModal';
 import { useLanguage } from '../../context/LanguageContext';
 import {
     analyzeAcneImages,

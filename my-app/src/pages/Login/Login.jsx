@@ -4,10 +4,10 @@ import axios from 'axios';
 import './Login.css';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useLanguage } from '../../context/LanguageContext';
-import { API_URL } from '../../config/apiConfig';
+import { API_URL as API_BASE_URL } from '../../config/environment';
 
 function Login() {
-    const { t } = useTranslation();
+    const { t, tr } = useTranslation();
     const { language } = useLanguage();
     const l = t.login;
 
@@ -46,7 +46,7 @@ function Login() {
 
         try {
             const response = await axios.post(
-                `${API_URL}/auth/login`,
+                `${API_BASE_URL}/auth/login`,
                 formData,
                 {
                     headers: {
@@ -59,7 +59,7 @@ function Login() {
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message || 'Đăng nhập thất bại'
+                    response.data?.message || tr('Đăng nhập thất bại', 'Login failed')
                 );
             }
 
@@ -74,11 +74,11 @@ function Login() {
                 response.data.data?.user;
 
             if (!token) {
-                throw new Error('Backend không trả token');
+                throw new Error(tr('Backend không trả token', 'Backend did not return a token'));
             }
 
             if (!user) {
-                throw new Error('Backend không trả thông tin người dùng');
+                throw new Error(tr('Backend không trả thông tin người dùng', 'Backend did not return user information'));
             }
 
             localStorage.setItem('token', token);
@@ -96,7 +96,7 @@ function Login() {
             setError(
                 err.response?.data?.message ||
                 err.message ||
-                'Email hoặc mật khẩu không đúng'
+                tr('Email hoặc mật khẩu không đúng', 'Incorrect email or password')
             );
         } finally {
             setLoading(false);
@@ -111,12 +111,12 @@ function Login() {
             .toLowerCase();
 
         if (!['google', 'facebook'].includes(normalizedProvider)) {
-            setError('Nhà cung cấp đăng nhập không hợp lệ.');
+            setError(tr('Nhà cung cấp đăng nhập không hợp lệ.', 'Invalid login provider.'));
             return;
         }
 
         window.location.assign(
-            `${API_URL}/auth/${normalizedProvider}/redirect`
+            `${API_BASE_URL}/auth/${normalizedProvider}/redirect`
         );
     };
 
@@ -164,7 +164,7 @@ function Login() {
                 </div>
 
                 <div className="login-divider">
-                    <span>Hoặc</span>
+                    <span>{tr('Hoặc', 'Or')}</span>
                 </div>
 
                 <div className="social-buttons">

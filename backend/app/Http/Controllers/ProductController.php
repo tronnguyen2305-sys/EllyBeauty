@@ -15,11 +15,8 @@ use Illuminate\Support\Facades\Validator;
 
 class ProductController extends Controller
 {
-    /**
-     * GET /api/products
-     * Trang chủ: 8 sản phẩm có khuyến mãi ngẫu nhiên - giữ nguyên chức năng user.
-     */
-    public function index(): JsonResponse
+
+    public function index(Request $request): JsonResponse
     {
         $products = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
             ->whereHas('promotions', function ($query) {
@@ -30,7 +27,7 @@ class ProductController extends Controller
             ->take(8)
             ->get();
 
-        $this->applyLocale($products);
+        $this->applyLocale($products, $this->resolveLocale($request));
 
         return response()->json($products);
     }
@@ -73,7 +70,7 @@ class ProductController extends Controller
         $result  = $query->paginate($perPage);
 
         $items = collect($result->items());
-        $this->applyLocale($items);
+        $this->applyLocale($items, $this->resolveLocale($request));
 
         return response()->json([
             'data'         => $items->values(),
@@ -84,11 +81,8 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * GET /api/products/{id}
-     * Chi tiết sản phẩm phía user - giữ nguyên.
-     */
-    public function show(int $id): JsonResponse
+
+    public function show(Request $request, int $id): JsonResponse
     {
         $product = Product::with([
             'brand',
@@ -98,19 +92,12 @@ class ProductController extends Controller
             'promotions',
         ])->findOrFail($id);
 
-        $locale = App::getLocale();
+        $locale = $this->resolveLocale($request);
         $detailContent = app(ProductDetailContentService::class)
             ->forProduct($product, $locale);
 
-        if ($locale === 'en') {
-            if (!empty($product->name_en)) {
-                $product->name = $product->name_en;
-            }
-
-            if (!empty($product->description_en)) {
-                $product->description = $product->description_en;
-            }
-        }
+        // Giữ cả dữ liệu VI/EN từ DB và đồng thời gán field hiển thị theo ngôn ngữ request.
+        $this->localizeProduct($product, $locale);
 
         $product->setAttribute(
             'short_description',
@@ -140,34 +127,53 @@ class ProductController extends Controller
 
         return response()->json($product);
     }
-
-    /**
-     * GET /api/flashsale/products
-     * Flash sale phía user - giữ nguyên.
-     */
-    public function flashSaleProducts(): JsonResponse
+    public function flashSaleProducts(Request $request): JsonResponse
     {
         $now = Carbon::now();
+        $flashSaleDiscount = 15000;
 
-        $products = Product::with(['brand', 'category', 'images', 'reviews'])
-            ->join('promotion_products', 'products.id', '=', 'promotion_products.product_id')
-            ->join('promotions', 'promotions.id', '=', 'promotion_products.promotion_id')
-            ->where('promotions.start_date', '<=', $now)
-            ->where('promotions.end_date', '>=', $now)
-            ->select(
-                'products.*',
-                'promotions.discount_value',
-                'promotions.start_date',
-                'promotions.end_date'
+        // Chỉ chọn một chương trình đang diễn ra có mức giảm trực tiếp 15.000đ.
+        // Nếu có nhiều chương trình 15.000đ, ưu tiên chương trình mới nhất.
+        $promotion = DB::table('promotions')
+            ->where('discount_value', $flashSaleDiscount)
+            ->where('start_date', '<=', $now)
+            ->where('end_date', '>=', $now)
+            ->orderByDesc('start_date')
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$promotion) {
+            return response()->json([]);
+        }
+
+        $products = Product::with([
+            'brand',
+            'category',
+            'images',
+            'reviews',
+            'promotions' => function ($query) use ($promotion) {
+                // Chỉ trả promotion 15.000đ đã chọn để frontend tính đúng giá.
+                $query->where('promotions.id', $promotion->id);
+            },
+        ])
+            ->where('products.is_active', true)
+            ->whereIn(
+                'products.id',
+                DB::table('promotion_products')
+                    ->where('promotion_id', $promotion->id)
+                    ->select('product_id')
             )
-            ->distinct()
+            ->orderByDesc('products.sold_count')
+            ->orderBy('products.id')
             ->get();
+
+        $this->applyLocale($products, $this->resolveLocale($request));
 
         return response()->json($products);
     }
 
 
-    public function search($keyword): JsonResponse
+    public function search(Request $request, $keyword): JsonResponse
     {
         $products = Product::with(['brand', 'category', 'images', 'reviews', 'promotions'])
             ->where('name', 'LIKE', "%{$keyword}%")
@@ -178,14 +184,13 @@ class ProductController extends Controller
                 ->orWhere('name_en', 'LIKE', "%{$keyword}%"))
             ->get();
 
+        $this->applyLocale($products, $this->resolveLocale($request));
+
         return response()->json($products);
     }
 
-    /**
-     * GET /api/products/suggestions/{keyword}
-     * Gợi ý tìm kiếm phía user - giữ nguyên.
-     */
-    public function suggestions($keyword): JsonResponse
+
+    public function suggestions(Request $request, $keyword): JsonResponse
     {
         $products = Product::with(['category'])
             ->where('name', 'LIKE', "%{$keyword}%")
@@ -196,20 +201,21 @@ class ProductController extends Controller
             ->limit(8)
             ->get();
 
+        $locale = $this->resolveLocale($request);
+        $this->applyLocale($products, $locale);
+
         $suggestions = $products->map(fn($p) => [
-            'text'     => $p->name,
-            'type'     => 'product',
-            'category' => $p->category?->name,
+            'text'       => $p->name,
+            'text_vi'    => $p->name_vi ?? $p->getRawOriginal('name'),
+            'text_en'    => $p->name_en,
+            'type'       => 'product',
+            'category'   => $p->category?->name,
         ])->values();
 
         return response()->json($suggestions);
     }
 
 
-    /**
-     * GET /api/brands/{id}/products
-     * Lấy sản phẩm theo thương hiệu, hỗ trợ filter, sort và phân trang.
-     */
     public function productsByBrand(Request $request, $id): JsonResponse
     {
         if (!Schema::hasTable('brands') || !DB::table('brands')->where('id', $id)->exists()) {
@@ -289,7 +295,7 @@ class ProductController extends Controller
         $perPage = max(1, min((int) $request->input('per_page', 12), 100));
         $result = $query->paginate($perPage);
         $items = collect($result->items());
-        $this->applyLocale($items);
+        $this->applyLocale($items, $this->resolveLocale($request));
 
         $brand = DB::table('brands')->where('id', $id)->first();
 
@@ -492,12 +498,6 @@ class ProductController extends Controller
         }
     }
 
-    /**
-     * Sơ đồ Cập nhật sản phẩm:
-     * 9. submitUpdateProduct(productId, name, image, category, brand, description, price, quantity, status)
-     * 10. Kiểm tra trường bắt buộc không rỗng
-     * 13. Product::updateProduct(...)
-     */
     public function submitUpdateProduct(Request $request, $productId): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -570,10 +570,7 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * Alias để không làm hỏng route code cũ đang gọi PATCH /admin/products/{id} -> updateProduct.
-     * Controller method theo sơ đồ vẫn là submitUpdateProduct().
-     */
+
     public function updateProduct(Request $request, $productId): JsonResponse
     {
         return $this->submitUpdateProduct($request, $productId);
@@ -594,13 +591,7 @@ class ProductController extends Controller
         ]);
     }
 
-    /**
-     * Sơ đồ Xóa sản phẩm:
-     * 8. confirmDeleteProduct(productId)
-     * 9. Product::checkProductInOrders(productId)
-     * 11. Product::updateProductStatus(productId, "không hoạt động") nếu sản phẩm nằm trong đơn hàng
-     * 15. Product::deleteProduct(productId) nếu sản phẩm không có trong đơn hàng
-     */
+
     public function confirmDeleteProduct($productId): JsonResponse
     {
         $product = Product::findById($productId);
@@ -712,9 +703,6 @@ class ProductController extends Controller
         return $data;
     }
 
-    /**
-     * Lưu các trường chi tiết nếu migration tương ứng đã được chạy.
-     */
     private function saveProductDetailFields(
         Product $product,
         array $detailFields
@@ -768,13 +756,83 @@ class ProductController extends Controller
         return number_format((float) $value, 0, ',', '.');
     }
 
-    private function applyLocale($collection): void
+    /**
+     * Ưu tiên query ?lang=vi|en, sau đó Accept-Language.
+     * Không phụ thuộc session nên React đổi VI/EN là API trả đúng ngay.
+     */
+    private function resolveLocale(Request $request): string
     {
-        if (App::getLocale() !== 'en') return;
-        $collection->transform(function ($p) {
-            if (!empty($p->name_en))        $p->name        = $p->name_en;
-            if (!empty($p->description_en)) $p->description = $p->description_en;
-            return $p;
+        $rawLanguage = $request->query('lang');
+
+        if (!$rawLanguage) {
+            $rawLanguage = $request->header('Accept-Language', App::getLocale());
+        }
+
+        $rawLanguage = strtolower(trim((string) $rawLanguage));
+
+        return str_starts_with($rawLanguage, 'en') ? 'en' : 'vi';
+    }
+
+    /**
+     * Giữ nguyên cả hai cột DB:
+     * - name / description        : dữ liệu tiếng Việt gốc
+     * - name_en / description_en  : dữ liệu tiếng Anh gốc
+     *
+     * Đồng thời thêm name_vi, description_vi và gán name/description
+     * theo locale để các frontend cũ vẫn hoạt động.
+     */
+    private function localizeProduct(Product $product, string $locale): void
+    {
+        $nameVi = trim((string) (
+            $product->getRawOriginal('name')
+            ?? $product->name
+            ?? ''
+        ));
+        $nameEn = trim((string) (
+            $product->getRawOriginal('name_en')
+            ?? $product->name_en
+            ?? ''
+        ));
+
+        $descriptionVi = (string) (
+            $product->getRawOriginal('description')
+            ?? $product->description
+            ?? ''
+        );
+        $descriptionEn = (string) (
+            $product->getRawOriginal('description_en')
+            ?? $product->description_en
+            ?? ''
+        );
+
+        // Alias rõ ràng để React luôn có thể chọn đúng VI/EN.
+        $product->setAttribute('name_vi', $nameVi);
+        $product->setAttribute('name_en', $nameEn);
+        $product->setAttribute('description_vi', $descriptionVi);
+        $product->setAttribute('description_en', $descriptionEn);
+
+        // Field mặc định tương thích với code cũ.
+        $product->setAttribute(
+            'name',
+            $locale === 'en' && $nameEn !== '' ? $nameEn : $nameVi
+        );
+        $product->setAttribute(
+            'description',
+            $locale === 'en' && trim($descriptionEn) !== ''
+                ? $descriptionEn
+                : $descriptionVi
+        );
+
+        $product->setAttribute('localized_name', $product->name);
+        $product->setAttribute('localized_description', $product->description);
+    }
+
+    private function applyLocale($collection, string $locale): void
+    {
+        $collection->each(function ($product) use ($locale) {
+            if ($product instanceof Product) {
+                $this->localizeProduct($product, $locale);
+            }
         });
     }
 }

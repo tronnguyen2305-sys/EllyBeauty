@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "../../hooks/useTranslation";
 
 function OAuthSuccess() {
     const navigate = useNavigate();
+    const { tr } = useTranslation();
     const hasRun = useRef(false);
 
     const decodeOAuthUser = (userEncoded) => {
@@ -79,7 +81,7 @@ function OAuthSuccess() {
         }
 
         if (!token) {
-            alert("Đăng nhập thành công nhưng không nhận được token.");
+            alert(tr('Đăng nhập thành công nhưng không nhận được token.', 'Login succeeded, but no token was received.'));
             navigate("/login", { replace: true });
             return;
         }
@@ -89,7 +91,7 @@ function OAuthSuccess() {
         const user = decodeOAuthUser(userEncoded);
 
         if (!user) {
-            alert("Đăng nhập thành công nhưng không đọc được thông tin tài khoản.");
+            alert(tr('Đăng nhập thành công nhưng không đọc được thông tin tài khoản.', 'Login succeeded, but account information could not be read.'));
             navigate("/", { replace: true });
             return;
         }
@@ -104,7 +106,7 @@ function OAuthSuccess() {
 
     return (
         <div style={{ padding: 40, textAlign: "center" }}>
-            <h2>Đang đăng nhập...</h2>
+            <h2>{tr('Đang đăng nhập...', 'Signing in...')}</h2>
         </div>
     );
 }

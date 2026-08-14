@@ -11,12 +11,15 @@ import {
     submitProductReview,
     getReviewEligibility,
 } from "../../services/reviewService";
-import { API_URL as API_BASE, BACKEND_URL as BACKEND_BASE } from "../../config/apiConfig";
+import { API_URL as API_BASE, BACKEND_URL as BACKEND_BASE } from '../../config/environment';
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
 const TABS = [
-    { key: "description", label: "Mô tả sản phẩm" },
-    { key: "ingredients", label: "Thành phần" },
-    { key: "usage", label: "Hướng dẫn sử dụng" },
+    { key: "description" },
+    { key: "ingredients" },
+    { key: "usage" },
 ];
+
 
 const normalizeContentText = (value) => {
     if (value === null || value === undefined) return "";
@@ -148,6 +151,37 @@ function ProductContent({ content, emptyMessage }) {
 function ProductDetailPage() {
     const { id } = useParams();
     const navigate = useNavigate();
+    const { language, tr } = useTranslation();
+    const { getField } = useLocalizedField();
+    const locale = language === 'en' ? 'en-US' : 'vi-VN';
+
+    // Chọn trực tiếp dữ liệu song ngữ của products trong DB.
+    // Ưu tiên alias *_vi do ProductController trả về, sau đó field gốc.
+    // Khi chọn EN, dùng *_en; nếu chưa có dữ liệu EN thì fallback VI.
+    const getDbLocalizedField = (item, field) => {
+        if (!item) return '';
+
+        const viValue =
+            item[`${field}_vi`] ??
+            item[field] ??
+            '';
+
+        const enValue =
+            item[`${field}_en`] ??
+            '';
+
+        if (language === 'en' && String(enValue || '').trim() !== '') {
+            return enValue;
+        }
+
+        return viValue;
+    };
+
+    const getProductName = (item) =>
+        getDbLocalizedField(item, 'name');
+
+    const getProductDescription = (item) =>
+        getDbLocalizedField(item, 'description');
 
     const [product, setProduct] = useState(null);
     const [related, setRelated] = useState([]);
@@ -191,12 +225,7 @@ function ProductDetailPage() {
             setActiveTab("description");
 
             try {
-                const language =
-                    localStorage.getItem("language") ||
-                    localStorage.getItem("i18nextLng") ||
-                    "vi";
-
-                const response = await fetch(`${API_BASE}/products/${id}`, {
+                const response = await fetch(`${API_BASE}/products/${id}?lang=${encodeURIComponent(language)}`, {
                     signal: controller.signal,
                     headers: {
                         Accept: "application/json",
@@ -205,7 +234,7 @@ function ProductDetailPage() {
                 });
 
                 if (!response.ok) {
-                    throw new Error("Không thể tải thông tin sản phẩm.");
+                    throw new Error(tr('Không thể tải thông tin sản phẩm.', 'Unable to load product information.'));
                 }
 
                 const payload = await response.json();
@@ -216,8 +245,8 @@ function ProductDetailPage() {
                     currentProduct?.category_id || currentProduct?.category?.id;
 
                 const relatedUrl = categoryId
-                    ? `${API_BASE}/categories/${categoryId}/products`
-                    : `${API_BASE}/products/all?per_page=6`;
+                    ? `${API_BASE}/categories/${categoryId}/products?lang=${encodeURIComponent(language)}`
+                    : `${API_BASE}/products/all?per_page=6&lang=${encodeURIComponent(language)}`;
 
                 try {
                     const relatedResponse = await fetch(relatedUrl, {
@@ -262,7 +291,7 @@ function ProductDetailPage() {
         loadProduct();
 
         return () => controller.abort();
-    }, [id]);
+    }, [id, language]);
 
     /* ── Tải 3 đánh giá mới nhất + tóm tắt số sao mỗi khi đổi sản phẩm ── */
     useEffect(() => {
@@ -352,12 +381,12 @@ function ProductDetailPage() {
         setReviewFormSuccess("");
 
         if (!localStorage.getItem("token")) {
-            setReviewFormError("Bạn cần đăng nhập để đánh giá sản phẩm.");
+            setReviewFormError(tr('Bạn cần đăng nhập để đánh giá sản phẩm.', 'You need to log in to review this product.'));
             return;
         }
 
         if (!reviewForm.rating) {
-            setReviewFormError("Vui lòng chọn số sao đánh giá.");
+            setReviewFormError(tr('Vui lòng chọn số sao đánh giá.', 'Please select a star rating.'));
             return;
         }
 
@@ -368,7 +397,7 @@ function ProductDetailPage() {
                 comment: reviewForm.comment.trim(),
             });
 
-            setReviewFormSuccess(payload?.message || "Cảm ơn bạn đã đánh giá sản phẩm!");
+            setReviewFormSuccess(payload?.message || tr('Cảm ơn bạn đã đánh giá sản phẩm!', 'Thank you for reviewing this product!'));
             setReviewForm({ rating: 0, comment: "" });
             setReviewEligibility((prev) => ({ ...prev, can_review: false, already_reviewed: true }));
 
@@ -383,7 +412,7 @@ function ProductDetailPage() {
                 setReviewSummary(payload.summary);
             }
         } catch (error) {
-            setReviewFormError(error?.message || "Không thể gửi đánh giá, vui lòng thử lại.");
+            setReviewFormError(error?.message || tr('Không thể gửi đánh giá, vui lòng thử lại.', 'Unable to submit your review. Please try again.'));
         } finally {
             setReviewSubmitting(false);
         }
@@ -392,7 +421,7 @@ function ProductDetailPage() {
     const formatReviewDate = (value) => {
         if (!value) return "";
         try {
-            return new Date(value).toLocaleDateString("vi-VN");
+            return new Date(value).toLocaleDateString(locale);
         } catch {
             return "";
         }
@@ -489,7 +518,7 @@ function ProductDetailPage() {
             setAddedToCart(true);
             setTimeout(() => setAddedToCart(false), 2000);
         } catch (e) {
-            setCartError(e.message || "Không thể thêm vào giỏ hàng.");
+            setCartError(e.message || tr('Không thể thêm vào giỏ hàng.', 'Unable to add to cart.'));
             setTimeout(() => setCartError(null), 3000);
         }
     };
@@ -505,32 +534,42 @@ function ProductDetailPage() {
 
             navigate("/cart");
         } catch (e) {
-            setCartError(e.message || "Không thể thêm vào giỏ hàng.");
+            setCartError(e.message || tr('Không thể thêm vào giỏ hàng.', 'Unable to add to cart.'));
             setTimeout(() => setCartError(null), 3000);
         }
     };
 
     /* ── Breadcrumb ── */
+    const productName = getProductName(product) || product?.name || '';
+    const categoryName = getField(product?.category, 'name') || getField(product, 'category_name') || product?.category_name || '';
+    const brandName = getField(product?.brand, 'name') || getField(product, 'brand_name') || product?.brand_name || '';
+
     const breadcrumbs = [
-        { label: "Trang chủ", href: "/" },
-        product?.category?.name
-            ? { label: product.category.name, href: `/products/category/${product?.category?.id}` }
+        { label: tr('Trang chủ', 'Home'), href: "/" },
+        categoryName
+            ? { label: categoryName, href: `/products/category/${product?.category?.id || product?.category_id || ''}` }
             : null,
-        { label: product?.name, href: null },
+        { label: productName, href: null },
     ].filter(Boolean);
 
     /* ── Nội dung chi tiết lấy hoàn toàn từ response database ── */
     const detailSections = {
         description:
+            // Yêu cầu chính: lấy description / description_en trực tiếp từ DB.
+            getProductDescription(product) ||
+            getField(product, 'detail_description') ||
             product?.detail_sections?.description ||
             product?.detail_description ||
             product?.description ||
             "",
         ingredients:
+            getField(product, 'ingredients') ||
             product?.detail_sections?.ingredients ||
             product?.ingredients ||
             "",
         usage:
+            getField(product, 'usage') ||
+            getField(product, 'how_to_use') ||
             product?.detail_sections?.usage ||
             product?.usage ||
             "",
@@ -538,19 +577,19 @@ function ProductDetailPage() {
 
     const tabConfig = {
         description: {
-            eyebrow: "THÔNG TIN SẢN PHẨM",
-            title: "Mô tả sản phẩm",
-            emptyMessage: "Sản phẩm chưa có mô tả trong database.",
+            eyebrow: tr('THÔNG TIN SẢN PHẨM', 'PRODUCT INFORMATION'),
+            title: tr('Mô tả sản phẩm', 'Product description'),
+            emptyMessage: tr('Sản phẩm chưa có mô tả trong database.', 'No product description is available yet.'),
         },
         ingredients: {
-            eyebrow: "THÔNG TIN CÔNG THỨC",
-            title: "Thành phần",
-            emptyMessage: "Sản phẩm chưa có thông tin thành phần trong database.",
+            eyebrow: tr('THÔNG TIN CÔNG THỨC', 'FORMULA INFORMATION'),
+            title: tr('Thành phần', 'Ingredients'),
+            emptyMessage: tr('Sản phẩm chưa có thông tin thành phần trong database.', 'No ingredient information is available yet.'),
         },
         usage: {
-            eyebrow: "CÁCH DÙNG SẢN PHẨM",
-            title: "Hướng dẫn sử dụng",
-            emptyMessage: "Sản phẩm chưa có hướng dẫn sử dụng trong database.",
+            eyebrow: tr('CÁCH DÙNG SẢN PHẨM', 'HOW TO USE'),
+            title: tr('Hướng dẫn sử dụng', 'How to use'),
+            emptyMessage: tr('Sản phẩm chưa có hướng dẫn sử dụng trong database.', 'No usage instructions are available yet.'),
         },
     };
 
@@ -576,28 +615,28 @@ function ProductDetailPage() {
                     <div className="pdp-detail-image">
                         <img
                             src={resolveUrl(getImages()[1] || getImages()[0])}
-                            alt={`${config.title} - ${product?.name || "sản phẩm"}`}
+                            alt={`${config.title} - ${productName || tr('sản phẩm', 'product')}`}
                         />
                     </div>
 
                     <dl className="pdp-detail-meta">
                         <div>
-                            <dt>Thương hiệu</dt>
-                            <dd>{product?.brand?.name || product?.brand_name || "—"}</dd>
+                            <dt>{tr('Thương hiệu', 'Brand')}</dt>
+                            <dd>{brandName || "—"}</dd>
                         </div>
                         <div>
-                            <dt>Danh mục</dt>
-                            <dd>{product?.category?.name || product?.category_name || "—"}</dd>
+                            <dt>{tr('Danh mục', 'Category')}</dt>
+                            <dd>{categoryName || "—"}</dd>
                         </div>
                         <div>
-                            <dt>Tình trạng</dt>
+                            <dt>{tr('Tình trạng', 'Availability')}</dt>
                             <dd className={isOutOfStock ? "is-empty" : "is-available"}>
-                                {isOutOfStock ? "Hết hàng" : `Còn ${availableStock} sản phẩm`}
+                                {isOutOfStock ? tr('Hết hàng', 'Out of stock') : tr(`Còn ${availableStock} sản phẩm`, `${availableStock} in stock`)}
                             </dd>
                         </div>
                         <div>
-                            <dt>Đã bán</dt>
-                            <dd>{Number(product?.sold_count || 0).toLocaleString("vi-VN")}</dd>
+                            <dt>{tr('Đã bán', 'Sold')}</dt>
+                            <dd>{Number(product?.sold_count || 0).toLocaleString(locale)}</dd>
                         </div>
                     </dl>
                 </aside>
@@ -614,7 +653,7 @@ function ProductDetailPage() {
                 <Header />
                 <div className="pdp-loading">
                     <div className="pdp-spinner" />
-                    <p>Đang tải sản phẩm…</p>
+                    <p>{tr('Đang tải sản phẩm…', 'Loading product…')}</p>
                 </div>
                 <Footer />
             </>
@@ -626,8 +665,8 @@ function ProductDetailPage() {
             <>
                 <Header />
                 <div className="pdp-not-found">
-                    <h2>Không tìm thấy sản phẩm</h2>
-                    <Link to="/" className="pdp-back-link">← Quay về trang chủ</Link>
+                    <h2>{tr('Không tìm thấy sản phẩm', 'Product not found')}</h2>
+                    <Link to="/" className="pdp-back-link">← {tr('Quay về trang chủ', 'Back to home')}</Link>
                 </div>
                 <Footer />
             </>
@@ -639,7 +678,9 @@ function ProductDetailPage() {
     const discountPct = getDiscountPercent();
     const promo = getPromotion();
     const shortDescription = normalizeContentText(
-        product?.short_description || detailSections.description
+        getDbLocalizedField(product, 'short_description') ||
+        product?.short_description ||
+        detailSections.description
     )
         .split(/\n\s*\n/)[0]
         ?.trim();
@@ -669,7 +710,7 @@ function ProductDetailPage() {
                     {/* Left: gallery */}
                     <div className="pdp-gallery">
                         <div className="pdp-main-image">
-                            <img src={resolveUrl(images[activeImage])} alt={product.name} />
+                            <img src={resolveUrl(images[activeImage])} alt={productName} />
                             {discountPct && (
                                 <span className="pdp-image-badge">-{discountPct}%</span>
                             )}
@@ -682,7 +723,7 @@ function ProductDetailPage() {
                                         className={`pdp-thumb ${activeImage === i ? "active" : ""}`}
                                         onClick={() => setActiveImage(i)}
                                     >
-                                        <img src={resolveUrl(img)} alt={`Ảnh ${i + 1}`} />
+                                        <img src={resolveUrl(img)} alt={tr(`Ảnh ${i + 1}`, `Image ${i + 1}`)} />
                                     </button>
                                 ))}
                             </div>
@@ -694,11 +735,11 @@ function ProductDetailPage() {
 
                         {(product.brand?.name || product.brand_name) && (
                             <span className="pdp-brand">
-                                {product.brand?.name || product.brand_name}
+                                {brandName}
                             </span>
                         )}
 
-                        <h1 className="pdp-name">{product.name}</h1>
+                        <h1 className="pdp-name">{productName}</h1>
 
                         {/* Số sao đánh giá trung bình — bấm để cuộn xuống khu vực đánh giá */}
                         <button
@@ -721,11 +762,11 @@ function ProductDetailPage() {
                         {/* Price row */}
                         <div className="pdp-price-row">
                             <span className="pdp-price-now">
-                                {finalPrice.toLocaleString("vi-VN")}đ
+                                {finalPrice.toLocaleString(locale)}đ
                             </span>
                             {promo && (
                                 <span className="pdp-price-old">
-                                    {Number(product.price).toLocaleString("vi-VN")}đ
+                                    {Number(product.price).toLocaleString(locale)}đ
                                 </span>
                             )}
                             {discountPct && (
@@ -743,28 +784,28 @@ function ProductDetailPage() {
                         {/* Thông tin nhanh lấy từ database */}
                         <div className="pdp-quick-meta">
                             <div className="pdp-quick-meta-item">
-                                <span>Danh mục</span>
+                                <span>{tr('Danh mục', 'Category')}</span>
                                 <strong>
-                                    {product?.category?.name || product?.category_name || "—"}
+                                    {categoryName || "—"}
                                 </strong>
                             </div>
                             <div className="pdp-quick-meta-item">
-                                <span>Tồn kho</span>
+                                <span>{tr('Tồn kho', 'Stock')}</span>
                                 <strong className={isOutOfStock ? "is-empty" : "is-available"}>
-                                    {isOutOfStock ? "Hết hàng" : availableStock}
+                                    {isOutOfStock ? tr('Hết hàng', 'Out of stock') : availableStock}
                                 </strong>
                             </div>
                             <div className="pdp-quick-meta-item">
-                                <span>Đã bán</span>
+                                <span>{tr('Đã bán', 'Sold')}</span>
                                 <strong>
-                                    {Number(product?.sold_count || 0).toLocaleString("vi-VN")}
+                                    {Number(product?.sold_count || 0).toLocaleString(locale)}
                                 </strong>
                             </div>
                         </div>
 
                         {/* Quantity */}
                         <div className="pdp-qty-row">
-                            <span className="pdp-qty-label">SỐ LƯỢNG:</span>
+                            <span className="pdp-qty-label">{tr('SỐ LƯỢNG:', 'QUANTITY:')}</span>
                             <div className="pdp-qty-control">
                                 <button onClick={() => handleQty(-1)} disabled={quantity <= 1}>−</button>
                                 <span>{quantity}</span>
@@ -789,7 +830,7 @@ function ProductDetailPage() {
                                 onClick={handleBuyNow}
                                 disabled={isOutOfStock}
                             >
-                                ⚡ {isOutOfStock ? "HẾT HÀNG" : "MUA NGAY"}
+                                ⚡ {isOutOfStock ? tr('HẾT HÀNG', 'OUT OF STOCK') : tr('MUA NGAY', 'BUY NOW')}
                             </button>
                             <button
                                 className={`pdp-btn-cart ${addedToCart ? "added" : ""}`}
@@ -797,10 +838,10 @@ function ProductDetailPage() {
                                 disabled={isOutOfStock}
                             >
                                 🛒 {isOutOfStock
-                                    ? "HẾT HÀNG"
+                                    ? tr('HẾT HÀNG', 'OUT OF STOCK')
                                     : addedToCart
-                                        ? "ĐÃ THÊM!"
-                                        : "THÊM VÀO GIỎ HÀNG"}
+                                        ? tr('ĐÃ THÊM!', 'ADDED!')
+                                        : tr('THÊM VÀO GIỎ HÀNG', 'ADD TO CART')}
                             </button>
                         </div>
 
@@ -808,11 +849,11 @@ function ProductDetailPage() {
                         <div className="pdp-trust">
                             <div className="pdp-trust-item">
                                 <span className="pdp-trust-icon">🛡</span>
-                                Cam kết chính hãng 100%
+                                {tr('Cam kết chính hãng 100%', '100% authentic guarantee')}
                             </div>
                             <div className="pdp-trust-item">
                                 <span className="pdp-trust-icon">🚚</span>
-                                Giao hàng nhanh toàn quốc
+                                {tr('Giao hàng nhanh toàn quốc', 'Fast nationwide delivery')}
                             </div>
                         </div>
                     </div>
@@ -827,7 +868,7 @@ function ProductDetailPage() {
                                 className={`pdp-tab-btn ${activeTab === tab.key ? "active" : ""}`}
                                 onClick={() => setActiveTab(tab.key)}
                             >
-                                {tab.label}
+                                {tabConfig[tab.key].title}
                             </button>
                         ))}
                     </div>
@@ -840,12 +881,12 @@ function ProductDetailPage() {
                 {related.length > 0 && (
                     <div className="pdp-related">
                         <div className="pdp-related-head">
-                            <h2>Sản phẩm tương tự</h2>
+                            <h2>{tr('Sản phẩm tương tự', 'Similar products')}</h2>
                             <Link
                                 to={`/products/category/${product?.category?.id || ""}`}
                                 className="pdp-see-all"
                             >
-                                Xem tất cả →
+                                {tr('Xem tất cả →', 'View all →')}
                             </Link>
                         </div>
 
@@ -854,7 +895,7 @@ function ProductDetailPage() {
                                 const rPrice = getRelatedFinalPrice(p);
                                 const hasPromo = !!p?.promotions?.[0];
                                 const isHot = p.is_hot || p.hot || p.sold_count > 50;
-                                const catTag = p.category?.name || p.category_name || "";
+                                const catTag = getField(p.category, 'name') || getField(p, 'category_name') || p.category_name || '';
 
                                 return (
                                     <Link
@@ -863,13 +904,13 @@ function ProductDetailPage() {
                                         className="related-card"
                                     >
                                         <div className="related-image-box">
-                                            <img src={getRelatedImageUrl(p)} alt={p.name} />
+                                            <img src={getRelatedImageUrl(p)} alt={getProductName(p) || p.name} />
                                             {isHot && <span className="related-hot-badge">HOT</span>}
                                             <button
                                                 type="button"
                                                 className="related-wish-btn"
                                                 onClick={(e) => { e.preventDefault(); }}
-                                                aria-label="Yêu thích"
+                                                aria-label={tr('Yêu thích', 'Favorite')}
                                             >
                                                 ♡
                                             </button>
@@ -883,14 +924,14 @@ function ProductDetailPage() {
                                                     {catTag.toUpperCase()}
                                                 </span>
                                             )}
-                                            <h3>{p.name}</h3>
+                                            <h3>{getProductName(p) || p.name}</h3>
                                             <div className="related-price-row">
                                                 <span className="related-price-now">
-                                                    {rPrice.toLocaleString("vi-VN")}đ
+                                                    {rPrice.toLocaleString(locale)}đ
                                                 </span>
                                                 {hasPromo && (
                                                     <span className="related-price-old">
-                                                        {Number(p.price).toLocaleString("vi-VN")}đ
+                                                        {Number(p.price).toLocaleString(locale)}đ
                                                     </span>
                                                 )}
                                             </div>
@@ -909,7 +950,7 @@ function ProductDetailPage() {
                                                     } catch { }
                                                 }}
                                             >
-                                                🛒 Mua ngay
+                                                🛒 {tr('Mua ngay', 'Buy now')}
                                             </button>
                                         </div>
                                     </Link>
@@ -921,7 +962,7 @@ function ProductDetailPage() {
                 {/* ── Đánh giá sản phẩm ── */}
                 <div className="pdp-reviews" id="pdp-reviews-section">
                     <div className="pdp-reviews-head">
-                        <h2>Đánh giá sản phẩm</h2>
+                        <h2>{tr('Đánh giá sản phẩm', 'Product reviews')}</h2>
                     </div>
 
                     <div className="pdp-reviews-summary">
@@ -935,7 +976,7 @@ function ProductDetailPage() {
                                 className="pdp-reviews-summary-stars"
                             />
                             <span className="pdp-reviews-summary-total">
-                                {reviewSummary.total || 0} lượt đánh giá
+                                {reviewSummary.total || 0} {tr('lượt đánh giá', 'reviews')}
                             </span>
                         </div>
 
@@ -965,11 +1006,11 @@ function ProductDetailPage() {
                     <div className="pdp-review-form-box">
                         {reviewEligibility.already_reviewed ? (
                             <p className="pdp-review-hint success">
-                                ✓ Bạn đã đánh giá sản phẩm này. Cảm ơn bạn!
+                                ✓ {tr('Bạn đã đánh giá sản phẩm này. Cảm ơn bạn!', 'You have reviewed this product. Thank you!')}
                             </p>
                         ) : reviewEligibility.can_review ? (
                             <form className="pdp-review-form" onSubmit={handleSubmitReview}>
-                                <p className="pdp-review-form-label">Chọn số sao và chia sẻ cảm nhận của bạn:</p>
+                                <p className="pdp-review-form-label">{tr('Chọn số sao và chia sẻ cảm nhận của bạn:', 'Choose a star rating and share your experience:')}</p>
 
                                 <div className="pdp-star-input">
                                     {[1, 2, 3, 4, 5].map((star) => (
@@ -984,7 +1025,7 @@ function ProductDetailPage() {
                                             onClick={() =>
                                                 setReviewForm((prev) => ({ ...prev, rating: star }))
                                             }
-                                            aria-label={`${star} sao`}
+                                            aria-label={tr(`${star} sao`, `${star} stars`)}
                                         >
                                             ★
                                         </button>
@@ -993,7 +1034,7 @@ function ProductDetailPage() {
 
                                 <textarea
                                     className="pdp-review-textarea"
-                                    placeholder="Nhận xét của bạn về sản phẩm (không bắt buộc)..."
+                                    placeholder={tr('Nhận xét của bạn về sản phẩm (không bắt buộc)...', 'Your review (optional)...')}
                                     rows={3}
                                     maxLength={1000}
                                     value={reviewForm.comment}
@@ -1011,16 +1052,16 @@ function ProductDetailPage() {
                                     className="pdp-review-submit-btn"
                                     disabled={reviewSubmitting}
                                 >
-                                    {reviewSubmitting ? "Đang gửi..." : "Gửi đánh giá"}
+                                    {reviewSubmitting ? tr('Đang gửi...', 'Submitting...') : tr('Gửi đánh giá', 'Submit review')}
                                 </button>
                             </form>
                         ) : reviewEligibility.has_purchased === false && localStorage.getItem("token") ? (
                             <p className="pdp-review-hint">
-                                Bạn cần mua và nhận sản phẩm thành công trước khi đánh giá.
+                                {tr('Bạn cần mua và nhận sản phẩm thành công trước khi đánh giá.', 'You need to purchase and receive this product before reviewing it.')}
                             </p>
                         ) : !localStorage.getItem("token") ? (
                             <p className="pdp-review-hint">
-                                <Link to="/login">Đăng nhập</Link> để đánh giá sản phẩm này.
+                                <Link to="/login">{tr('Đăng nhập', 'Log in')}</Link> {tr('để đánh giá sản phẩm này.', 'to review this product.')}
                             </p>
                         ) : null}
 
@@ -1031,10 +1072,10 @@ function ProductDetailPage() {
 
                     {/* Danh sách đánh giá */}
                     {reviewsLoading ? (
-                        <p className="pdp-reviews-loading">Đang tải đánh giá...</p>
+                        <p className="pdp-reviews-loading">{tr('Đang tải đánh giá...', 'Loading reviews...')}</p>
                     ) : (showAllReviews ? allReviews : reviews).length === 0 ? (
                         <p className="pdp-reviews-empty">
-                            Chưa có đánh giá nào cho sản phẩm này. Hãy là người đầu tiên đánh giá!
+                            {tr('Chưa có đánh giá nào cho sản phẩm này. Hãy là người đầu tiên đánh giá!', 'There are no reviews yet. Be the first to review this product!')}
                         </p>
                     ) : (
                         <div className="pdp-review-list">
@@ -1051,10 +1092,10 @@ function ProductDetailPage() {
                                     <div className="pdp-review-body">
                                         <div className="pdp-review-top">
                                             <strong className="pdp-review-name">
-                                                {review.user?.name || "Khách hàng Elly"}
+                                                {review.user?.name || tr('Khách hàng Elly', 'Elly customer')}
                                             </strong>
                                             {review.is_verified_purchase && (
-                                                <span className="pdp-review-verified">✓ Đã mua hàng</span>
+                                                <span className="pdp-review-verified">✓ {tr('Đã mua hàng', 'Verified purchase')}</span>
                                             )}
                                         </div>
 
@@ -1081,7 +1122,7 @@ function ProductDetailPage() {
                             className="pdp-reviews-viewall-btn"
                             onClick={handleShowAllReviews}
                         >
-                            Xem tất cả {reviewSummary.total} đánh giá
+                            {tr(`Xem tất cả ${reviewSummary.total} đánh giá`, `View all ${reviewSummary.total} reviews`)}
                         </button>
                     )}
 
@@ -1093,7 +1134,7 @@ function ProductDetailPage() {
                             onClick={() => loadAllReviews(allReviewsPage + 1)}
                             disabled={allReviewsLoading}
                         >
-                            {allReviewsLoading ? "Đang tải..." : "Xem thêm đánh giá"}
+                            {allReviewsLoading ? tr('Đang tải...', 'Loading...') : tr('Xem thêm đánh giá', 'Load more reviews')}
                         </button>
                     )}
                 </div>

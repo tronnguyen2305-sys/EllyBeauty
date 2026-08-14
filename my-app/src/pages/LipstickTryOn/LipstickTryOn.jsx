@@ -3,19 +3,18 @@ import { useNavigate } from 'react-router-dom';
 import './LipstickTryOn.css';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
-import CameraCaptureModal from "../../components/CameraCapture/CameraCaptureModal";
+import CameraCaptureModal from '../../components/CameraCapture/CameraCaptureModal';
 import { fetchLipstickCatalog } from '../../services/lipstickCatalogService';
 import { analyzeLips } from '../../services/lipTryOnService';
 import { addToCart } from '../../services/cartService';
 import { increaseCartCount } from '../../services/cartEvents';
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ALL_BRANDS_VALUE = '';
 
-function formatPrice(value) {
-    return `${Math.round(Number(value) || 0).toLocaleString('vi-VN')}đ`;
-}
 
 /**
  * Tô màu son lên đúng vùng môi (mask trắng/đen từ AI) bằng cách trộn màu
@@ -86,6 +85,10 @@ function applyLipTint(baseImageUrl, maskDataUrl, hexColor, opacity = 0.55) {
 
 function LipstickTryOn() {
     const navigate = useNavigate();
+    const { language, tr } = useTranslation();
+    const { getField } = useLocalizedField();
+    const locale = language === 'en' ? 'en-US' : 'vi-VN';
+    const formatPrice = (value) => `${Math.round(Number(value) || 0).toLocaleString(locale)}đ`;
     const fileInputRef = useRef(null);
 
     const [catalog, setCatalog] = useState([]);
@@ -120,33 +123,41 @@ function LipstickTryOn() {
             })
             .catch((err) => {
                 if (cancelled) return;
-                setCatalogError(err.message || 'Không thể tải danh mục son.');
+                setCatalogError(err.message || tr('Không thể tải danh mục son.', 'Unable to load the lipstick catalog.'));
                 setCatalogState('error');
             });
 
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [language]);
 
     // ---------- Danh sách lựa chọn cho từng dropdown (phụ thuộc lẫn nhau) ----------
     const brands = useMemo(() => {
         const map = new Map();
         catalog.forEach((p) => {
-            if (!map.has(p.brand_id)) map.set(p.brand_id, p.brand_name);
+            if (!map.has(p.brand_id)) {
+                map.set(p.brand_id, getField(p, 'brand_name') || getField(p.brand, 'name') || p.brand_name);
+            }
         });
         return Array.from(map, ([id, name]) => ({ id, name }));
-    }, [catalog]);
+    }, [catalog, getField]);
 
     const productsForBrand = useMemo(
         () => catalog.filter((p) => !brandId || String(p.brand_id) === String(brandId)),
         [catalog, brandId]
     );
 
-    const types = useMemo(
-        () => Array.from(new Set(productsForBrand.map((p) => p.type))),
-        [productsForBrand]
-    );
+    const types = useMemo(() => {
+        const map = new Map();
+        productsForBrand.forEach((p) => {
+            const value = p.type || '';
+            if (value && !map.has(value)) {
+                map.set(value, getField(p, 'type') || value);
+            }
+        });
+        return Array.from(map, ([value, label]) => ({ value, label }));
+    }, [productsForBrand, getField]);
 
     const productsForType = useMemo(
         () => productsForBrand.filter((p) => !typeName || p.type === typeName),
@@ -159,16 +170,16 @@ function LipstickTryOn() {
                 p.colors.map((c) => ({
                     key: `${p.id}:${c.id}`,
                     colorId: c.id,
-                    colorName: c.color_name,
+                    colorName: getField(c, 'color_name') || c.color_name,
                     colorHex: c.color_hex,
                     productId: p.id,
-                    productName: p.name,
-                    brandName: p.brand_name,
-                    type: p.type,
+                    productName: getField(p, 'name') || p.name,
+                    brandName: getField(p, 'brand_name') || getField(p.brand, 'name') || p.brand_name,
+                    type: getField(p, 'type') || p.type,
                     price: p.price,
                 }))
             ),
-        [productsForType]
+        [productsForType, getField]
     );
 
     const selectedColorOption =
@@ -177,8 +188,8 @@ function LipstickTryOn() {
     // Giữ 3 dropdown luôn đồng bộ: đổi thương hiệu → tự chọn lại loại son hợp lệ,
     // đổi loại son → tự chọn lại màu son hợp lệ đầu tiên.
     useEffect(() => {
-        if (types.length && !types.includes(typeName)) {
-            setTypeName(types[0]);
+        if (types.length && !types.some((item) => item.value === typeName)) {
+            setTypeName(types[0].value);
         } else if (!types.length) {
             setTypeName('');
         }
@@ -216,11 +227,11 @@ function LipstickTryOn() {
         setLipMaskUrl(null);
 
         if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-            setPhotoError('Chỉ chấp nhận ảnh JPG, JPEG, PNG hoặc WEBP.');
+            setPhotoError(tr('Chỉ chấp nhận ảnh JPG, JPEG, PNG hoặc WEBP.', 'Only JPG, JPEG, PNG, or WEBP images are accepted.'));
             return;
         }
         if (file.size > MAX_FILE_SIZE) {
-            setPhotoError('Kích thước ảnh không được vượt quá 10 MB.');
+            setPhotoError(tr('Kích thước ảnh không được vượt quá 10 MB.', 'The image size must not exceed 10 MB.'));
             return;
         }
 
@@ -267,7 +278,7 @@ function LipstickTryOn() {
             setResultImageUrl(tintedUrl);
             setArState('done');
         } catch (err) {
-            setArError(err.message || 'Không thể thử son lúc này.');
+            setArError(err.message || tr('Không thể thử son lúc này.', 'Lipstick try-on is unavailable right now.'));
             setArState('error');
         }
     };
@@ -281,11 +292,11 @@ function LipstickTryOn() {
             await addToCart(selectedColorOption.productId, 1, selectedColorOption.colorId);
             increaseCartCount(1);
             setCartMessageType('success');
-            setCartMessage('Đã thêm vào giỏ hàng.');
+            setCartMessage(tr('Đã thêm vào giỏ hàng.', 'Added to cart.'));
             setTimeout(() => setCartMessage(''), 2500);
         } catch (err) {
             setCartMessageType('error');
-            setCartMessage(err.message || 'Không thể thêm vào giỏ hàng.');
+            setCartMessage(err.message || tr('Không thể thêm vào giỏ hàng.', 'Unable to add to cart.'));
             setTimeout(() => setCartMessage(''), 3000);
         }
     };
@@ -300,7 +311,7 @@ function LipstickTryOn() {
             navigate('/cart');
         } catch (err) {
             setCartMessageType('error');
-            setCartMessage(err.message || 'Không thể thêm vào giỏ hàng.');
+            setCartMessage(err.message || tr('Không thể thêm vào giỏ hàng.', 'Unable to add to cart.'));
             setTimeout(() => setCartMessage(''), 3000);
         }
     };
@@ -313,10 +324,12 @@ function LipstickTryOn() {
 
             <main className="lt-page">
                 <section className="lt-hero">
-                    <h1>Thử son bằng AI</h1>
+                    <h1>{tr('Thử son bằng AI', 'AI Lipstick Try-On')}</h1>
                     <p>
-                        Khám phá sắc môi hoàn hảo dành cho bạn với công nghệ thực tế ảo tăng cường
-                        (AR). Trải nghiệm chân thực, nhanh chóng và chuyên nghiệp.
+                        {tr(
+                            'Khám phá sắc môi hoàn hảo dành cho bạn với công nghệ thực tế ảo tăng cường (AR). Trải nghiệm chân thực, nhanh chóng và chuyên nghiệp.',
+                            'Discover your perfect lip shade with augmented reality (AR). Enjoy a realistic, fast, and professional try-on experience.'
+                        )}
                     </p>
                 </section>
 
@@ -324,20 +337,20 @@ function LipstickTryOn() {
                     {/* ---------- CỘT TRÁI: tùy chọn trang điểm ---------- */}
                     <div className="lt-left-col">
                     <div className="lt-card lt-options-card">
-                        <h2>Tùy chọn trang điểm</h2>
+                        <h2>{tr('Tùy chọn trang điểm', 'Makeup options')}</h2>
 
                         {catalogState === 'error' && (
                             <p className="lt-inline-error">{catalogError}</p>
                         )}
 
                         <div className="lt-field">
-                            <label>Thương hiệu son</label>
+                            <label>{tr('Thương hiệu son', 'Lipstick brand')}</label>
                             <select
                                 value={brandId}
                                 onChange={(e) => setBrandId(e.target.value)}
                                 disabled={catalogState !== 'ready'}
                             >
-                                <option value={ALL_BRANDS_VALUE}>Tất cả thương hiệu</option>
+                                <option value={ALL_BRANDS_VALUE}>{tr('Tất cả thương hiệu', 'All brands')}</option>
                                 {brands.map((b) => (
                                     <option key={b.id} value={b.id}>
                                         {b.name}
@@ -347,22 +360,22 @@ function LipstickTryOn() {
                         </div>
 
                         <div className="lt-field">
-                            <label>Loại son</label>
+                            <label>{tr('Loại son', 'Lipstick type')}</label>
                             <select
                                 value={typeName}
                                 onChange={(e) => setTypeName(e.target.value)}
                                 disabled={catalogState !== 'ready' || !types.length}
                             >
-                                {types.map((t) => (
-                                    <option key={t} value={t}>
-                                        {t}
+                                {types.map((item) => (
+                                    <option key={item.value} value={item.value}>
+                                        {item.label}
                                     </option>
                                 ))}
                             </select>
                         </div>
 
                         <div className="lt-field">
-                            <label>Màu son</label>
+                            <label>{tr('Màu son', 'Lip color')}</label>
                             <select
                                 value={colorKey}
                                 onChange={(e) => setColorKey(e.target.value)}
@@ -384,7 +397,7 @@ function LipstickTryOn() {
                                     <path d="M4 8h3l1.6-2.4A1 1 0 0 1 9.4 5h5.2a1 1 0 0 1 .8.6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />
                                     <circle cx="12" cy="13" r="3.4" />
                                 </svg>
-                                Chụp ảnh
+                                {tr('Chụp ảnh', 'Take photo')}
                             </button>
 
                             <button type="button" className="lt-btn" onClick={openFilePicker}>
@@ -392,7 +405,7 @@ function LipstickTryOn() {
                                     <path d="M12 16V4M12 4 7.5 8.5M12 4l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
                                     <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" strokeLinecap="round" />
                                 </svg>
-                                Tải ảnh
+                                {tr('Tải ảnh', 'Upload photo')}
                             </button>
 
                             <input
@@ -409,7 +422,7 @@ function LipstickTryOn() {
 
                     <CameraCaptureModal
                         open={cameraOpen}
-                        title="Chụp ảnh khuôn mặt"
+                        title={tr('Chụp ảnh khuôn mặt', 'Take a face photo')}
                         onCapture={handleCameraCapture}
                         onClose={() => setCameraOpen(false)}
                     />
@@ -420,8 +433,11 @@ function LipstickTryOn() {
                             <path d="M12 8h.01M12 11v5" strokeLinecap="round" />
                         </svg>
                         <p>
-                            <strong>Mẹo:</strong> Hãy đứng ở nơi có ánh sáng tốt để kết quả thử màu
-                            son đạt độ chính xác cao nhất.
+                            <strong>{tr('Mẹo:', 'Tip:')}</strong>{' '}
+                            {tr(
+                                'Hãy đứng ở nơi có ánh sáng tốt để kết quả thử màu son đạt độ chính xác cao nhất.',
+                                'Use good lighting for the most accurate lipstick try-on result.'
+                            )}
                         </p>
                     </div>
                     </div>
@@ -435,7 +451,7 @@ function LipstickTryOn() {
 
                         <div className="lt-ar-visual">
                             {displayImageUrl ? (
-                                <img src={displayImageUrl} alt="Ảnh thử son" className="lt-ar-photo" />
+                                <img src={displayImageUrl} alt={tr('Ảnh thử son', 'Lipstick try-on preview')} className="lt-ar-photo" />
                             ) : (
                                 <div className="lt-ar-placeholder-art">
                                     <svg width="120" height="120" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1">
@@ -450,23 +466,23 @@ function LipstickTryOn() {
                                     {arState === 'processing' ? (
                                         <>
                                             <div className="lt-spinner" />
-                                            <h3>Đang phân tích vùng môi…</h3>
-                                            <p>AI đang xác định chính xác đường viền môi của bạn.</p>
+                                            <h3>{tr('Đang phân tích vùng môi…', 'Analyzing your lips…')}</h3>
+                                            <p>{tr('AI đang xác định chính xác đường viền môi của bạn.', 'AI is detecting your lip contour precisely.')}</p>
                                         </>
                                     ) : arState === 'error' ? (
                                         <>
-                                            <h3>Không thể thử son</h3>
+                                            <h3>{tr('Không thể thử son', 'Unable to try lipstick')}</h3>
                                             <p>{arError}</p>
                                         </>
                                     ) : arState === 'no-photo' ? (
                                         <>
-                                            <h3>Chưa có ảnh để thử son</h3>
-                                            <p>Vui lòng chụp ảnh hoặc tải ảnh lên trước khi nhấn "Thử son".</p>
+                                            <h3>{tr('Chưa có ảnh để thử son', 'No photo selected')}</h3>
+                                            <p>{tr('Vui lòng chụp ảnh hoặc tải ảnh lên trước khi nhấn "Thử son".', 'Please take or upload a photo before selecting “Try lipstick”.')}</p>
                                         </>
                                     ) : (
                                         <>
-                                            <h3>Sẵn sàng để tỏa sáng?</h3>
-                                            <p>Vui lòng cho phép truy cập camera hoặc tải ảnh lên để bắt đầu.</p>
+                                            <h3>{tr('Sẵn sàng để tỏa sáng?', 'Ready to shine?')}</h3>
+                                            <p>{tr('Vui lòng cho phép truy cập camera hoặc tải ảnh lên để bắt đầu.', 'Allow camera access or upload a photo to get started.')}</p>
                                         </>
                                     )}
                                 </div>
@@ -482,7 +498,7 @@ function LipstickTryOn() {
                         onClick={handleTryOn}
                         disabled={arState === 'processing'}
                     >
-                        {arState === 'processing' ? 'ĐANG XỬ LÝ…' : 'THỬ SON'}
+                        {arState === 'processing' ? tr('ĐANG XỬ LÝ…', 'PROCESSING…') : tr('THỬ SON', 'TRY LIPSTICK')}
                     </button>
                 </div>
 
@@ -494,16 +510,16 @@ function LipstickTryOn() {
                                 <circle cx="13.5" cy="6.5" r="2.5" />
                                 <path d="M9 11c-3 0-5.5 2.5-5.5 5.5C3.5 19.5 6 21 9 21h1c3.5 0 6-2 6-5.5V13l3-3-3-3-3 3H9c-1.7 0-3 1.3-3 3" />
                             </svg>
-                            Kết quả
+                            {tr('Kết quả', 'Result')}
                         </h2>
-                        <span className="lt-result-hint">Gợi ý dựa trên tone da của bạn</span>
+                        <span className="lt-result-hint">{tr('Gợi ý dựa trên tone da của bạn', 'Suggestion based on your skin tone')}</span>
                     </div>
 
                     {catalogState === 'loading' ? (
-                        <p className="lt-result-empty">Đang tải danh mục son…</p>
+                        <p className="lt-result-empty">{tr('Đang tải danh mục son…', 'Loading lipstick catalog…')}</p>
                     ) : !selectedColorOption ? (
                         <p className="lt-result-empty">
-                            Chưa có màu son nào phù hợp với lựa chọn hiện tại.
+                            {tr('Chưa có màu son nào phù hợp với lựa chọn hiện tại.', 'No lipstick shade matches the current selection.')}
                         </p>
                     ) : (
                         <div className="lt-result-body">
@@ -530,10 +546,10 @@ function LipstickTryOn() {
                                     <span className={`lt-cart-msg ${cartMessageType}`}>{cartMessage}</span>
                                 )}
                                 <button type="button" className="lt-buy-btn" onClick={handleBuyNow}>
-                                    MUA NGAY
+                                    {tr('MUA NGAY', 'BUY NOW')}
                                 </button>
                                 <button type="button" className="lt-addcart-btn" onClick={handleAddToCart}>
-                                    THÊM VÀO GIỎ HÀNG
+                                    {tr('THÊM VÀO GIỎ HÀNG', 'ADD TO CART')}
                                 </button>
                             </div>
                         </div>

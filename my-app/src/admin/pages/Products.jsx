@@ -20,7 +20,7 @@ const STATUS_OPTIONS = [
 const STATUS_COLOR_MAP = { active: 'green', out_of_stock: 'yellow' };
 const MAX_IMAGE_COUNT = 9;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-const IMAGE_TYPES = ['image/jpeg', 'image/png'];
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const emptyAddForm = {
     tenSP: '',
@@ -252,6 +252,14 @@ export default function Products() {
     const validateImages = (images) => {
         const imageList = Array.from(images || []);
 
+        if (imageList.length === 0) {
+            const msg = 'Vui lòng chọn ít nhất 1 ảnh sản phẩm.';
+            setImageError(msg);
+            showToast(msg, 'error');
+            setShowVariantForm(false);
+            return false;
+        }
+
         if (imageList.length > MAX_IMAGE_COUNT) {
             const msg = 'Ảnh không hợp lệ: chỉ được tải tối đa 9 ảnh.';
             setImageError(msg);
@@ -262,7 +270,7 @@ export default function Products() {
 
         const invalidType = imageList.find((file) => !IMAGE_TYPES.includes(file.type));
         if (invalidType) {
-            const msg = 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG hoặc PNG.';
+            const msg = 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG, PNG hoặc WEBP.';
             setImageError(msg);
             showToast(msg, 'error');
             setShowVariantForm(false);
@@ -451,12 +459,14 @@ export default function Products() {
         const allowedMimeTypes = [
             'image/jpeg',
             'image/png',
+            'image/webp',
         ];
 
         const allowedExtensions = [
             'jpg',
             'jpeg',
             'png',
+            'webp',
         ];
 
         const validFiles = [];
@@ -485,13 +495,19 @@ export default function Products() {
 
         if (invalidFiles.length > 0) {
             setImageError(
-                'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG, JPEG hoặc PNG, tối đa 5MB.'
+                'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG, JPEG, PNG hoặc WEBP, tối đa 5MB.'
             );
+            event.target.value = '';
+            setAddForm((form) => ({ ...form, images: [] }));
+            setShowVariantForm(false);
             return;
         }
 
         if (validFiles.length > 9) {
             setImageError('Chỉ được chọn tối đa 9 ảnh.');
+            event.target.value = '';
+            setAddForm((form) => ({ ...form, images: [] }));
+            setShowVariantForm(false);
             return;
         }
 
@@ -527,6 +543,7 @@ export default function Products() {
             product.raw_id,
             product.name,
             product.name_en,
+            null,
             product.category_id,
             product.brand_id,
             product.description || '',
@@ -809,10 +826,10 @@ export default function Products() {
                     </div>
 
                     <div className="ap-form-row">
-                        <label>Hình ảnh sản phẩm (tối đa 9 ảnh JPG/PNG, mỗi ảnh ≤ 5MB)</label>
+                        <label>Hình ảnh sản phẩm (tối đa 9 ảnh JPG/PNG/WEBP, mỗi ảnh ≤ 5MB)</label>
                         <input
                             type="file"
-                            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                             multiple
                             onChange={handleImageChange}
                         />
@@ -923,7 +940,7 @@ export default function Products() {
                             <label>Ảnh mới</label>
                             <input
                                 type="file"
-                                accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                                 onChange={(e) => setEditForm((f) => ({ ...f, image: e.target.files?.[0] || null }))}
                             />
                         </div>

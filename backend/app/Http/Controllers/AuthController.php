@@ -625,7 +625,7 @@ class AuthController extends Controller
         $frontendUrl = rtrim(
             (string) config(
                 'app.frontend_url',
-                'https://ellybeauty-frontend.onrender.com'
+                config('elly.frontend_url', 'http://127.0.0.1:5173')
             ),
             '/'
         );

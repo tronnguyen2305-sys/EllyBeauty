@@ -78,4 +78,8 @@ desktop.ini
 **/.pytest_cache/
 # Compressed backup files
 *.rar
+# ZIP / BACKUP
+*.zip
+*.backup
 startup-error.txt
+

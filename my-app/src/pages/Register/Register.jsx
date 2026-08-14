@@ -4,11 +4,11 @@ import axios from 'axios';
 import '../Login/Login.css';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useLanguage } from '../../context/LanguageContext';
-import { API_URL as API_BASE_URL } from '../../config/apiConfig';
+import { API_URL as API_BASE_URL } from '../../config/environment';
 
 const Register = () => {
     const navigate = useNavigate();
-    const { t } = useTranslation();
+    const { t, tr } = useTranslation();
     const { language } = useLanguage();
     const r = t.register;
 
@@ -57,11 +57,11 @@ const Register = () => {
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message || 'Đăng ký thất bại'
+                    response.data?.message || tr('Đăng ký thất bại', 'Registration failed')
                 );
             }
 
-            alert(response.data.message || 'Đăng ký thành công');
+            alert(response.data.message || tr('Đăng ký thành công', 'Registration successful'));
             navigate('/login', { replace: true });
         } catch (err) {
             console.error('REGISTER ERROR:', err);
@@ -90,7 +90,7 @@ const Register = () => {
             .toLowerCase();
 
         if (!['google', 'facebook'].includes(normalizedProvider)) {
-            setError('Nhà cung cấp đăng ký không hợp lệ.');
+            setError(tr('Nhà cung cấp đăng ký không hợp lệ.', 'Invalid registration provider.'));
             return;
         }
 
@@ -105,9 +105,7 @@ const Register = () => {
                 <Link to="/" className="logo">
                     <div className="logo-text">
                         <span className="logo-name">Elly Beauty</span>
-                        <span className="logo-tagline">
-                            Beauty &amp; Skincare
-                        </span>
+                        
                     </div>
                 </Link>
 
@@ -159,7 +157,7 @@ const Register = () => {
                     />
 
                     <div className="login-divider">
-                        <span>Hoặc</span>
+                        <span>{tr('Hoặc', 'Or')}</span>
                     </div>
 
                     <div className="social-buttons">

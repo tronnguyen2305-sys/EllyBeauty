@@ -1,14 +1,17 @@
 // src/pages/CartPage.jsx
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useCart } from '../../hooks/useCart';
 import CartItem from '../../components/ProductCard/Cartitem';
 import OrderSummary from '../../components/ProductCard/Ordersummary';
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
+import { useTranslation } from '../../hooks/useTranslation';
 import './Cartpage.css';
 
 export default function CartPage() {
   const cart = useCart();
+  const { tr } = useTranslation();
 
   return (
     <>
@@ -17,13 +20,19 @@ export default function CartPage() {
       <main className="cart-page">
         <div className="cart-container">
 
-          {/* ── LEFT: danh sách sản phẩm ── */}
+          {/* LEFT: danh sách sản phẩm */}
           <section className="cart-left">
-            <h1 className="cart-title">Giỏ hàng của bạn</h1>
+            <h1 className="cart-title">
+              {tr('Giỏ hàng của bạn', 'Your cart')}
+            </h1>
+
             <p className="cart-subtitle">
               {cart.loading
-                ? 'Đang tải...'
-                : `Có ${cart.items.length} sản phẩm trong giỏ hàng của bạn.`}
+                ? tr('Đang tải...', 'Loading...')
+                : tr(
+                    `Có ${cart.items.length} sản phẩm trong giỏ hàng của bạn.`,
+                    `You have ${cart.items.length} item${cart.items.length === 1 ? '' : 's'} in your cart.`
+                  )}
             </p>
 
             {cart.error && (
@@ -32,8 +41,10 @@ export default function CartPage() {
 
             {!cart.loading && cart.items.length === 0 && !cart.error && (
               <div className="cart-empty">
-                <p>Giỏ hàng của bạn đang trống.</p>
-                <a href="/products" className="btn-continue">Mua sắm ngay</a>
+                <p>{tr('Giỏ hàng của bạn đang trống.', 'Your cart is empty.')}</p>
+                <Link to="/products/all" className="btn-continue">
+                  {tr('Mua sắm ngay', 'Shop now')}
+                </Link>
               </div>
             )}
 
@@ -49,13 +60,13 @@ export default function CartPage() {
             </div>
 
             {cart.items.length > 0 && (
-              <a href="/products" className="btn-continue-link">
-                ← Tiếp tục mua sắm
-              </a>
+              <Link to="/products/all" className="btn-continue-link">
+                ← {tr('Tiếp tục mua sắm', 'Continue shopping')}
+              </Link>
             )}
           </section>
 
-          {/* ── RIGHT: tổng kết ── */}
+          {/* RIGHT: tổng kết */}
           {(cart.items.length > 0 || cart.loading) && (
             <aside className="cart-right">
               <OrderSummary

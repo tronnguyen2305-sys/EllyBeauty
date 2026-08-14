@@ -1,18 +1,20 @@
 // src/services/checkoutService.js
 import axios from 'axios';
 import { API_URL, getToken } from './authApi';
+import { getCurrentLanguage, runtimeTr } from '../i18n/runtime';
 
 const getHeaders = () => {
   const token = getToken();
 
   if (!token) {
-    throw new Error('Chưa đăng nhập hoặc thiếu token');
+    throw new Error(runtimeTr('Chưa đăng nhập hoặc thiếu token', 'Not logged in or missing token'));
   }
 
   return {
     Accept: 'application/json',
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
+    'Accept-Language': getCurrentLanguage(),
   };
 };
 

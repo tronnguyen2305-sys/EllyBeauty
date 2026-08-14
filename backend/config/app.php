@@ -12,7 +12,7 @@ return [
     // URL React dùng để nhận token sau khi Google/Facebook callback thành công.
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
-    'timezone' => 'Asia/Ho_Chi_Minh',
+    'timezone' => env('APP_TIMEZONE', 'Asia/Ho_Chi_Minh'),
 
     'locale' => env('APP_LOCALE', 'vi'),
 

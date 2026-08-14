@@ -1,4 +1,5 @@
-import { API_URL } from "../config/apiConfig";
+import { API_URL } from '../config/environment';
+import { runtimeTr } from '../i18n/runtime';
 
 const extractList = (payload) => {
     if (Array.isArray(payload)) return payload;
@@ -25,7 +26,7 @@ export async function fetchPublicPromotions(language = 'vi', signal) {
 
     if (!response.ok) {
         throw new Error(
-            payload?.message || 'Không thể tải danh sách khuyến mãi.'
+            payload?.message || runtimeTr('Không thể tải danh sách khuyến mãi.', 'Unable to load promotions.')
         );
     }
 

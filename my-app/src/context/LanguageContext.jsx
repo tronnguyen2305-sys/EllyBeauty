@@ -1,12 +1,14 @@
-
-
 import { createContext, useState, useContext, useEffect, useCallback } from 'react';
 
 const LanguageContext = createContext();
 
+const normalizeLanguage = (value) => (
+    String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
+);
+
 export function LanguageProvider({ children }) {
     const [language, setLanguage] = useState(() => {
-        return localStorage.getItem('language') || 'vi';
+        return normalizeLanguage(localStorage.getItem('language') || 'vi');
     });
 
     useEffect(() => {
@@ -14,10 +16,28 @@ export function LanguageProvider({ children }) {
         document.documentElement.lang = language;
     }, [language]);
 
+    // Đồng bộ nếu người dùng đổi ngôn ngữ ở tab khác.
+    useEffect(() => {
+        const handleStorage = (event) => {
+            if (event.key === 'language' && event.newValue) {
+                setLanguage(normalizeLanguage(event.newValue));
+            }
+        };
+
+        window.addEventListener('storage', handleStorage);
+        return () => window.removeEventListener('storage', handleStorage);
+    }, []);
+
     const toggleLanguage = useCallback((lang) => {
-        if (['vi', 'en'].includes(lang)) {
-            setLanguage(lang);
-        }
+        const nextLanguage = normalizeLanguage(lang);
+
+        // Ghi ngay để các service không dùng React hook vẫn lấy đúng ngôn ngữ
+        // trong cùng thao tác người dùng.
+        localStorage.setItem('language', nextLanguage);
+        setLanguage(nextLanguage);
+        window.dispatchEvent(new CustomEvent('languageChanged', {
+            detail: { language: nextLanguage },
+        }));
     }, []);
 
     return (
@@ -30,7 +50,7 @@ export function LanguageProvider({ children }) {
 export function useLanguage() {
     const context = useContext(LanguageContext);
     if (!context) {
-        throw new Error('useLanguage phải được dùng trong LanguageProvider');
+        throw new Error('useLanguage must be used inside LanguageProvider');
     }
     return context;
 }

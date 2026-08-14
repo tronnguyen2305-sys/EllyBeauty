@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import "./CameraCaptureModal.css";
+import './CameraCaptureModal.css';
+import { useTranslation } from '../../hooks/useTranslation';
 
 /**
  * Modal mở camera thật của thiết bị (qua getUserMedia) để chụp ảnh trực tiếp,
@@ -11,7 +12,9 @@ import "./CameraCaptureModal.css";
  * - onCapture(file: File): gọi khi người dùng bấm chụp, trả về 1 File ảnh JPEG
  * - onClose(): gọi khi đóng modal (bấm X, chụp xong, hoặc bấm ra ngoài)
  */
-export default function CameraCaptureModal({ open, title = 'Chụp ảnh', onCapture, onClose }) {
+export default function CameraCaptureModal({ open, title, onCapture, onClose }) {
+    const { tr } = useTranslation();
+    const modalTitle = title || tr('Chụp ảnh', 'Take photo');
     const videoRef = useRef(null);
     const streamRef = useRef(null);
     const [error, setError] = useState('');
@@ -24,7 +27,7 @@ export default function CameraCaptureModal({ open, title = 'Chụp ảnh', onCap
         setReady(false);
 
         if (!navigator.mediaDevices?.getUserMedia) {
-            setError('Trình duyệt của bạn không hỗ trợ mở camera. Hãy dùng "Tải ảnh" thay thế.');
+            setError(tr('Trình duyệt của bạn không hỗ trợ mở camera. Hãy dùng "Tải ảnh" thay thế.', 'Your browser does not support camera access. Please use "Upload photo" instead.'));
             return undefined;
         }
 
@@ -46,7 +49,7 @@ export default function CameraCaptureModal({ open, title = 'Chụp ảnh', onCap
             .catch(() => {
                 if (!cancelled) {
                     setError(
-                        'Không thể truy cập camera. Hãy cho phép quyền camera cho trang này trên trình duyệt, hoặc dùng "Tải ảnh" thay thế.'
+                        tr('Không thể truy cập camera. Hãy cho phép quyền camera cho trang này trên trình duyệt, hoặc dùng "Tải ảnh" thay thế.', 'Unable to access the camera. Please allow camera permission for this site, or use "Upload photo" instead.')
                     );
                 }
             });
@@ -96,8 +99,8 @@ export default function CameraCaptureModal({ open, title = 'Chụp ảnh', onCap
         <div className="cam-overlay" role="dialog" aria-modal="true" onClick={handleClose}>
             <div className="cam-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="cam-header">
-                    <h3>{title}</h3>
-                    <button type="button" className="cam-close" onClick={handleClose} aria-label="Đóng">
+                    <h3>{modalTitle}</h3>
+                    <button type="button" className="cam-close" onClick={handleClose} aria-label={tr('Đóng', 'Close')}>
                         ✕
                     </button>
                 </div>
@@ -117,7 +120,7 @@ export default function CameraCaptureModal({ open, title = 'Chụp ảnh', onCap
                             className="cam-shutter"
                             onClick={handleShutter}
                             disabled={!ready}
-                            aria-label="Chụp ảnh"
+                            aria-label={tr('Chụp ảnh', 'Take photo')}
                         >
                             <span className="cam-shutter-inner" />
                         </button>

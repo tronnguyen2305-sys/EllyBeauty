@@ -6,8 +6,10 @@ import {
   removeCartItem,
   applyVoucher as applyVoucherApi,
 } from '../services/cartService';
+import { useLanguage } from '../context/LanguageContext';
 
 export function useCart() {
+  const { language } = useLanguage();
   const [items, setItems]           = useState([]);
   const [summary, setSummary]       = useState({ subtotal: 0, shipping: 0, discount: 0, total: 0 });
   const [loading, setLoading]       = useState(true);
@@ -32,7 +34,7 @@ export function useCart() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [language]);
 
   useEffect(() => { loadCart(); }, [loadCart]);
 

@@ -11,7 +11,14 @@ import {
     getVoucherDetailApi,
     saveVoucherApi,
 } from '../../services/authApi';
-import { API_URL } from '../../config/apiConfig';
+
+
+const API_URL = (
+    import.meta.env.VITE_API_URL
+    || 'http://127.0.0.1:8000/api'
+).replace(/\/+$/, '');
+
+
 const normalizeLanguage = (value) => (
     String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
 );
@@ -116,7 +123,7 @@ function Home() {
     const flashSliderRef = useRef(null);
     const brandSliderRef = useRef(null);
 
-    const { t, language } = useTranslation();
+    const { t, language, tr } = useTranslation();
     const currentLanguage = resolveCurrentLanguage(language, t);
     const navigate = useNavigate();
     const h = t?.home || {};
@@ -153,7 +160,7 @@ function Home() {
     const heroImage = '/images/banner.png';
 
     useEffect(() => {
-        fetch(buildLocalizedApiUrl('/products', currentLanguage), {
+        fetch(buildLocalizedApiUrl('/flashsale/products', currentLanguage), {
             cache: 'no-store',
             headers: {
                 'Accept': 'application/json',
@@ -265,11 +272,19 @@ function Home() {
 
     // Văn bản hiển thị trên thẻ voucher, ghép từ dữ liệu API giống mẫu thiết kế
     const getVoucherText = (voucher) => {
+        const locale = currentLanguage === 'en' ? 'en-US' : 'vi-VN';
         if (voucher.discount_type === 'percent') {
-            return `Giảm ${parseInt(voucher.discount_value)}% cho đơn hàng đầu tiên`;
+            return tr(
+                `Giảm ${parseInt(voucher.discount_value)}% cho đơn hàng đầu tiên`,
+                `${parseInt(voucher.discount_value)}% off your first order`
+            );
         }
-        const minOrder = parseInt(voucher.min_order_value || 0).toLocaleString('vi-VN');
-        return `Giảm ${parseInt(voucher.discount_value).toLocaleString('vi-VN')}đ cho hóa đơn từ ${minOrder}đ`;
+        const minOrder = parseInt(voucher.min_order_value || 0).toLocaleString(locale);
+        const discount = parseInt(voucher.discount_value || 0).toLocaleString(locale);
+        return tr(
+            `Giảm ${discount}đ cho hóa đơn từ ${minOrder}đ`,
+            `${discount}đ off orders from ${minOrder}đ`
+        );
     };
 
 
@@ -300,7 +315,7 @@ function Home() {
         if (!localStorage.getItem('token')) {
             navigate('/login', {
                 state: {
-                    message: 'Vui lòng đăng nhập để lưu mã giảm giá.',
+                    message: tr('Vui lòng đăng nhập để lưu mã giảm giá.', 'Please log in to save this voucher.'),
                     from: '/',
                 },
             });
@@ -308,7 +323,7 @@ function Home() {
         }
 
         if (savedVoucherIds.has(Number(voucher.id))) {
-            showVoucherMessage('Mã giảm giá này đã được lưu trước đó.');
+            showVoucherMessage(tr('Mã giảm giá này đã được lưu trước đó.', 'This voucher has already been saved.'));
             return;
         }
 
@@ -321,12 +336,12 @@ function Home() {
                 return next;
             });
             showVoucherMessage(
-                res.data?.message || 'Đã lưu mã giảm giá vào Mã giảm giá của tôi.'
+                res.data?.message || tr('Đã lưu mã giảm giá vào Mã giảm giá của tôi.', 'Voucher saved to My Vouchers.')
             );
         } catch (error) {
             showVoucherMessage(
                 error.response?.data?.message
-                || 'Không thể lưu mã giảm giá. Vui lòng thử lại.'
+                || tr('Không thể lưu mã giảm giá. Vui lòng thử lại.', 'Unable to save voucher. Please try again.')
             );
         } finally {
             setSavingVoucherId(null);
@@ -378,13 +393,13 @@ function Home() {
         }
         percent = Math.min(100, Math.max(0, percent));
 
-        let label = `Đã bán ${percent}%`;
+        let label = tr(`Đã bán ${percent}%`, `${percent}% sold`);
         if (product.sold_count != null) {
-            label = `Đã bán ${product.sold_count}`;
+            label = tr(`Đã bán ${product.sold_count}`, `${product.sold_count} sold`);
         } else if (percent >= 90) {
-            label = 'Sắp cháy hàng';
+            label = tr('Sắp cháy hàng', 'Almost sold out');
         } else if (percent <= 10) {
-            label = 'Vừa mở bán';
+            label = tr('Vừa mở bán', 'Just launched');
         }
 
         return { percent, label };
@@ -398,7 +413,7 @@ function Home() {
     };
 
     const formatPrice = (price) => {
-        return Number(price || 0).toLocaleString('vi-VN') + 'đ';
+        return Number(price || 0).toLocaleString(currentLanguage === 'en' ? 'en-US' : 'vi-VN') + 'đ';
     };
 
     const getFinalPrice = (product) => {
@@ -439,12 +454,14 @@ function Home() {
                 {/* ===== HERO BANNER ===== */}
                 <section className="hero-banner">
                     <div className="hero-content">
-                        <span className="hero-badge">Tháng 05 siêu deal</span>
-                        <h1 className="hero-title">Cưng chiều da yêu</h1>
+                        <span className="hero-badge">{tr('Tháng 05 siêu deal', 'May super deals')}</span>
+                        <h1 className="hero-title">{tr('Cưng chiều da yêu', 'Pamper your skin')}</h1>
                         <p className="hero-sale">SALE UP TO 28%</p>
                         <p className="hero-desc">
-                            Khám phá bộ sưu tập chăm sóc da chuyên sâu từ Elly Beauty.
-                            Da sáng khoẻ, rạng ngời với các sản phẩm được bác sĩ da liễu tin dùng.
+                            {tr(
+                                'Khám phá bộ sưu tập chăm sóc da chuyên sâu từ Elly Beauty. Da sáng khoẻ, rạng ngời với các sản phẩm được bác sĩ da liễu tin dùng.',
+                                'Discover Elly Beauty’s intensive skincare collection for healthy, radiant-looking skin with dermatologist-trusted products.'
+                            )}
                         </p>
                         <div className="hero-actions">
                             <Link to="/skin-test" className="hero-btn primary">{homeText.skin_test}</Link>
@@ -479,9 +496,9 @@ function Home() {
                                     }}
                                 >
                                     <div className="voucher-banner-info">
-                                        <h2>MÃ: {voucher.code}</h2>
+                                        <h2>{tr('MÃ', 'CODE')}: {voucher.code}</h2>
                                         <p>{getVoucherText(voucher)}</p>
-                                        <small>Nhấn vào voucher để xem chi tiết</small>
+                                        <small>{tr('Nhấn vào voucher để xem chi tiết', 'Click the voucher to view details')}</small>
                                     </div>
 
                                     <button
@@ -490,7 +507,7 @@ function Home() {
                                         disabled={isSaving}
                                         onClick={(event) => handleSaveVoucher(event, voucher)}
                                     >
-                                        {isSaving ? 'Đang lưu...' : isSaved ? 'Đã lưu' : voucherText.save}
+                                        {isSaving ? tr('Đang lưu...', 'Saving...') : isSaved ? tr('Đã lưu', 'Saved') : voucherText.save}
                                     </button>
                                 </article>
                             );
@@ -561,7 +578,7 @@ function Home() {
                                             </div>
                                             <div className="content">
                                                 {product.brand?.name && (
-                                                    <span className="product-brand">{product.brand.name}</span>
+                                                    <span className="product-brand">{getLocalizedField(product.brand, 'name', currentLanguage)}</span>
                                                 )}
                                                 <h2>{getLocalizedField(product, 'name', currentLanguage)}</h2>
                                                 <RatingStars
@@ -571,10 +588,10 @@ function Home() {
                                                     className="product-card-rating"
                                                 />
                                                 <div className="price-row">
-                                                    <span className="price-now">{finalPrice.toLocaleString('vi-VN')}đ</span>
+                                                    <span className="price-now">{finalPrice.toLocaleString(currentLanguage === 'en' ? 'en-US' : 'vi-VN')}đ</span>
                                                     {promotion && (
                                                         <span className="price-old">
-                                                            {parseFloat(product.price).toLocaleString('vi-VN')}đ
+                                                            {parseFloat(product.price).toLocaleString(currentLanguage === 'en' ? 'en-US' : 'vi-VN')}đ
                                                         </span>
                                                     )}
                                                 </div>
@@ -717,7 +734,7 @@ function Home() {
                                             <div className="content">
                                                 {product.brand?.name && (
                                                     <span className="product-brand">
-                                                        {product.brand.name}
+                                                        {getLocalizedField(product.brand, 'name', currentLanguage)}
                                                     </span>
                                                 )}
 

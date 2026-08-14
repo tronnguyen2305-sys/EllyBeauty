@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use App\Models\ProductReview;
@@ -61,7 +62,9 @@ class Product extends Model
 
     public function images()
     {
-        return $this->hasMany(ProductImage::class, 'product_id');
+        return $this->hasMany(ProductImage::class, 'product_id')
+            ->orderByDesc('is_main')
+            ->orderBy('id');
     }
 
     public function reviews()
@@ -198,10 +201,10 @@ class Product extends Model
             }
 
             $mime = $image->getMimeType();
-            if (!in_array($mime, ['image/jpeg', 'image/png'], true)) {
+            if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
                 return [
                     'valid' => false,
-                    'message' => 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG hoặc PNG.',
+                    'message' => 'Ảnh không hợp lệ: chỉ chấp nhận ảnh JPG, PNG hoặc WEBP.',
                 ];
             }
 
@@ -255,11 +258,6 @@ class Product extends Model
                 'price' => (float) $giaBan,
             ];
 
-            /*
-         * Chỉ ghi name_en khi database thật sự có cột.
-         * Nếu ô tiếng Anh trống, dùng tên tiếng Việt để tránh lỗi
-         * cột name_en NOT NULL trên database production.
-         */
             if (Schema::hasColumn('products', 'name_en')) {
                 $englishName = trim((string) $tenSP_en);
 
@@ -267,10 +265,7 @@ class Product extends Model
                     ? $englishName
                     : trim((string) $tenSP);
             }
-            /*
- * Khởi tạo các cột nội dung không cho phép NULL trên database production.
- * Controller sẽ cập nhật mô tả ngắn, thành phần và hướng dẫn sau khi tạo.
- */
+
             $initialTextColumns = [
                 'description_en' => trim((string) $moTa),
                 'short_description' => '',
@@ -338,10 +333,6 @@ class Product extends Model
         });
     }
 
-    /**
-     * Entity method theo sơ đồ Cập nhật sản phẩm:
-     * updateProduct(productId, name, name_en, image, category, brand, description, price, quantity, status)
-     */
     public static function updateProduct($productId, $name, $name_en, $image, $category, $brand, $description, $price, $quantity, $status): ?self
     {
         return DB::transaction(function () use ($productId, $name, $name_en, $image, $category, $brand, $description, $price, $quantity, $status) {
@@ -469,25 +460,71 @@ class Product extends Model
 
     private static function replaceMainImage(int $productId, UploadedFile $image): void
     {
-        $url = static::storeImageFile($image);
+        $newUrl = static::storeImageFile($image);
 
         if (Schema::hasTable('product_images')) {
-            if (Schema::hasColumn('product_images', 'is_main')) {
-                DB::table('product_images')->where('product_id', $productId)->update(['is_main' => 0]);
-            }
-            static::insertProductImage($productId, $url, true);
+            // Form cập nhật hiện chỉ chọn 1 ảnh. Vì vậy ảnh mới phải thay thế
+            // danh sách ảnh cũ, không chèn thêm ở cuối làm xuất hiện thumbnail hỏng.
+            DB::table('product_images')
+                ->where('product_id', $productId)
+                ->delete();
+
+            static::insertProductImage($productId, $newUrl, true);
         }
 
         if (Schema::hasColumn('products', 'image')) {
-            DB::table('products')->where('id', $productId)->update(['image' => $url]);
+            DB::table('products')
+                ->where('id', $productId)
+                ->update(['image' => $newUrl]);
         }
     }
 
     private static function storeImageFile(UploadedFile $image): string
     {
-        $fileName = Str::uuid() . '.' . $image->getClientOriginalExtension();
-        $path = $image->storeAs('products', $fileName, 'public');
-        return 'storage/' . $path;
+        if (!$image->isValid()) {
+            throw new \RuntimeException(
+                'Ảnh tải lên không hợp lệ: ' . $image->getErrorMessage()
+            );
+        }
+
+        $mimeExtensionMap = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+        ];
+
+        $mimeType = (string) $image->getMimeType();
+        $extension = $mimeExtensionMap[$mimeType] ?? strtolower(
+            $image->getClientOriginalExtension()
+        );
+
+        if (!in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            throw new \RuntimeException('Định dạng ảnh không được hỗ trợ.');
+        }
+
+        $uploadDirectory = public_path('uploads/products');
+
+        if (!File::isDirectory($uploadDirectory)) {
+            File::makeDirectory($uploadDirectory, 0755, true, true);
+        }
+
+        if (!File::isWritable($uploadDirectory)) {
+            throw new \RuntimeException(
+                'Thư mục public/uploads/products không có quyền ghi.'
+            );
+        }
+
+        $fileName = (string) Str::uuid() . '.' . $extension;
+        $image->move($uploadDirectory, $fileName);
+
+        $storedFile = $uploadDirectory . DIRECTORY_SEPARATOR . $fileName;
+
+        if (!File::exists($storedFile)) {
+            throw new \RuntimeException('Không thể lưu tệp ảnh vào máy chủ.');
+        }
+
+        // Cột image_url trong database luôn nhận URL đầy đủ.
+        return url('/uploads/products/' . $fileName);
     }
 
     private static function insertProductImage(int $productId, string $url, bool $isMain): void
@@ -504,7 +541,13 @@ class Product extends Model
         if (Schema::hasColumn('product_images', 'created_at')) $imageData['created_at'] = now();
         if (Schema::hasColumn('product_images', 'updated_at')) $imageData['updated_at'] = now();
 
-        DB::table('product_images')->insert($imageData);
+        $inserted = DB::table('product_images')->insert($imageData);
+
+        if (!$inserted) {
+            throw new \RuntimeException(
+                'Không thể lưu URL ảnh vào bảng product_images.'
+            );
+        }
     }
 
     private static function saveBienTheIfSupported(int $productId, $bienThe): void

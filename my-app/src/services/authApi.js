@@ -1,9 +1,8 @@
 import axios from 'axios';
+import { API_URL as ENV_API_URL } from '../config/environment';
+import { getCurrentLanguage, runtimeTr } from '../i18n/runtime';
 
-export const API_URL = (
-  import.meta.env.VITE_API_URL ||
-  'https://ellybeauty-api.onrender.com/api'
-).replace(/\/+$/, '');
+export const API_URL = ENV_API_URL;
 
 export const API_BASE_URL = API_URL;
 
@@ -28,6 +27,7 @@ export const authHeader = () => {
   return {
     headers: {
       Accept: 'application/json',
+      'Accept-Language': getCurrentLanguage(),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   };
@@ -40,6 +40,7 @@ api.interceptors.request.use((config) => {
 
   config.headers = config.headers || {};
   config.headers.Accept = 'application/json';
+  config.headers['Accept-Language'] = getCurrentLanguage();
 
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -98,7 +99,7 @@ const throwApiError = (error) => {
     error?.response?.data?.message ||
     error?.response?.data?.error ||
     error?.message ||
-    'Có lỗi xảy ra. Vui lòng thử lại.';
+    runtimeTr('Có lỗi xảy ra. Vui lòng thử lại.', 'Something went wrong. Please try again.');
 
   const apiError = new Error(message);
   apiError.status = error?.response?.status;
@@ -115,6 +116,7 @@ export const registerApi = async (data) => {
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      'Accept-Language': getCurrentLanguage(),
     },
   });
 
@@ -161,6 +163,7 @@ export const loginApi = async (data) => {
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      'Accept-Language': getCurrentLanguage(),
     },
   });
 
@@ -186,7 +189,7 @@ const redirectToProvider = (provider) => {
     .toLowerCase();
 
   if (!['google', 'facebook'].includes(normalizedProvider)) {
-    throw new Error('Nhà cung cấp đăng nhập không hợp lệ.');
+    throw new Error(runtimeTr('Nhà cung cấp đăng nhập không hợp lệ.', 'Invalid login provider.'));
   }
 
   window.location.href =
@@ -202,7 +205,7 @@ export const initiateOauthRegistration = redirectToProvider;
 
 export const getMeApi = () => {
   if (!getToken()) {
-    return Promise.reject(new Error('Chưa có token đăng nhập'));
+    return Promise.reject(new Error(runtimeTr('Chưa có token đăng nhập', 'No login token found')));
   }
 
   return axios.get(`${API_URL}/auth/me`, authHeader());
@@ -285,7 +288,7 @@ export const uploadAvatarApi = (formData) => {
   const token = getToken();
 
   if (!token) {
-    return Promise.reject(new Error('Chưa có token đăng nhập'));
+    return Promise.reject(new Error(runtimeTr('Chưa có token đăng nhập', 'No login token found')));
   }
 
   return axios.post(
@@ -294,6 +297,7 @@ export const uploadAvatarApi = (formData) => {
     {
       headers: {
         Accept: 'application/json',
+        'Accept-Language': getCurrentLanguage(),
         Authorization: `Bearer ${token}`,
       },
     }

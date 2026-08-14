@@ -1,4 +1,5 @@
-import { LIP_AI_URL } from "../config/apiConfig";
+import { LIP_AI_URL } from '../config/environment';
+import { runtimeTr } from '../i18n/runtime';
 
 /**
  * Gửi 1 ảnh khuôn mặt lên lipstick_service để nhận về mask vùng môi.
@@ -7,7 +8,7 @@ import { LIP_AI_URL } from "../config/apiConfig";
  */
 export async function analyzeLips(imageFile) {
     if (!(imageFile instanceof File)) {
-        throw new Error('Bạn chưa chọn ảnh hợp lệ.');
+        throw new Error(runtimeTr('Bạn chưa chọn ảnh hợp lệ.', 'No valid image was selected.'));
     }
 
     const formData = new FormData();
@@ -22,7 +23,7 @@ export async function analyzeLips(imageFile) {
 
     if (!response.ok) {
         const message =
-            payload?.detail || payload?.message || 'AI không thể xử lý ảnh.';
+            payload?.detail || payload?.message || runtimeTr('AI không thể xử lý ảnh.', 'AI could not process the image.');
         throw new Error(message);
     }
 

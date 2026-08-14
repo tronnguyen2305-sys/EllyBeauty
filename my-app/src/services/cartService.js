@@ -1,4 +1,5 @@
-import { API_URL } from "../config/apiConfig";
+import { API_URL } from '../config/environment';
+import { getCurrentLanguage, runtimeTr } from '../i18n/runtime';
 
 function getToken() {
   return localStorage.getItem("token");
@@ -10,6 +11,7 @@ function getHeaders() {
   return {
     "Content-Type": "application/json",
     "Accept": "application/json",
+    'Accept-Language': getCurrentLanguage(),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
@@ -18,7 +20,7 @@ async function handleResponse(res) {
   const data = await res.json();
 
   if (!res.ok) {
-    throw new Error(data.message || "Lỗi server");
+    throw new Error(data.message || runtimeTr('Lỗi server', 'Server error'));
   }
 
   return data;
@@ -28,7 +30,7 @@ export async function addToCart(productId, quantity = 1, colorId = null) {
   const token = getToken();
 
   if (!token) {
-    throw new Error("Bạn cần đăng nhập để thêm sản phẩm vào giỏ hàng.");
+    throw new Error(runtimeTr('Bạn cần đăng nhập để thêm sản phẩm vào giỏ hàng.', 'Please log in to add products to your cart.'));
   }
 
   const res = await fetch(`${API_URL}/cart/items`, {
@@ -48,7 +50,7 @@ export async function fetchCart() {
   const token = getToken();
 
   if (!token) {
-    throw new Error("Bạn cần đăng nhập để xem giỏ hàng.");
+    throw new Error(runtimeTr('Bạn cần đăng nhập để xem giỏ hàng.', 'Please log in to view your cart.'));
   }
 
   const res = await fetch(`${API_URL}/cart`, {

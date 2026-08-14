@@ -6,11 +6,44 @@ import Footer from "../Footer/Footer";
 import { addToCart } from "../../services/cartService";
 import { increaseCartCount } from "../../services/cartEvents";
 import RatingStars from "../RatingStars/RatingStars";
-import { API_URL, BACKEND_URL as API_ORIGIN } from "../../config/apiConfig";
+import { API_URL, BACKEND_URL as API_ORIGIN } from '../../config/environment';
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
 const PAGE_SIZE = 12;
 
 function ProductListPage({ type }) {
     const { value } = useParams();
+    const { language, tr } = useTranslation();
+    const { getField } = useLocalizedField();
+    const locale = language === 'en' ? 'en-US' : 'vi-VN';
+
+    // Lấy trực tiếp field VI/EN từ dữ liệu database.
+    // VI: name / description (hoặc alias name_vi / description_vi từ backend)
+    // EN: name_en / description_en. Nếu EN rỗng thì fallback về VI.
+    const getDbLocalizedField = (item, field) => {
+        if (!item) return '';
+
+        const viValue =
+            item[`${field}_vi`] ??
+            item[field] ??
+            '';
+
+        const enValue =
+            item[`${field}_en`] ??
+            '';
+
+        if (language === 'en' && String(enValue || '').trim() !== '') {
+            return enValue;
+        }
+
+        return viValue;
+    };
+
+    const getProductName = (product) =>
+        getDbLocalizedField(product, 'name');
+
+    const getProductDescription = (product) =>
+        getDbLocalizedField(product, 'description');
     const [products, setProducts] = useState([]);
     const [allCategories, setAllCategories] = useState([]);
     const [voucherInfo, setVoucherInfo] = useState(null);
@@ -30,51 +63,58 @@ function ProductListPage({ type }) {
     // Phân trang
     const [currentPage, setCurrentPage] = useState(1);
 
+    const withLanguage = (url) => `${url}${url.includes('?') ? '&' : '?'}lang=${encodeURIComponent(language)}`;
+
     const getApiUrl = () => {
         if (type === "all") {
-            return `${API_URL}/products/all?per_page=100`;
+            return withLanguage(`${API_URL}/products/all?per_page=100`);
         }
 
         if (type === "voucher") {
-            return `${API_URL}/vouchers/${value}/products`;
+            return withLanguage(`${API_URL}/vouchers/${value}/products`);
         }
 
         if (type === "flashsale") {
-            return `${API_URL}/flashsale/products`;
+            return withLanguage(`${API_URL}/flashsale/products`);
         }
 
         if (type === "promotion") {
-            return `${API_URL}/promotions/${value}/products`;
+            return withLanguage(`${API_URL}/promotions/${value}/products`);
         }
 
         if (type === "category") {
-            return `${API_URL}/categories/${value}/products`;
+            return withLanguage(`${API_URL}/categories/${value}/products`);
         }
 
         if (type === "brand") {
-            return `${API_URL}/brands/${value}/products`;
+            return withLanguage(`${API_URL}/brands/${value}/products`);
         }
 
         if (type === "search") {
-            return `${API_URL}/products/search/${value}`;
+            return withLanguage(`${API_URL}/products/search/${value}`);
         }
 
-        return `${API_URL}/products/all?per_page=100`;
+        return withLanguage(`${API_URL}/products/all?per_page=100`);
     };
     const getPageTitle = () => {
         if (type === "flashsale") return "Flash Sale";
-        if (type === "search") return `Kết quả tìm kiếm: "${value}"`;
+        if (type === "search") {
+            return tr(`Kết quả tìm kiếm: "${value}"`, `Search results: "${value}"`);
+        }
         if (type === "promotion") {
-            return promotionInfo?.name
-                ? `Sản phẩm khuyến mãi: ${promotionInfo.name}`
-                : "Sản phẩm thuộc chương trình khuyến mãi";
+            const promoName = getField(promotionInfo, 'name');
+            return promoName
+                ? tr(`Sản phẩm khuyến mãi: ${promoName}`, `Promotion products: ${promoName}`)
+                : tr('Sản phẩm thuộc chương trình khuyến mãi', 'Promotion products');
         }
         if (type === "voucher") {
             return voucherInfo?.code
-                ? `Sản phẩm áp dụng mã ${voucherInfo.code}`
-                : "Sản phẩm áp dụng voucher";
+                ? tr(`Sản phẩm áp dụng mã ${voucherInfo.code}`, `Products for code ${voucherInfo.code}`)
+                : tr('Sản phẩm áp dụng voucher', 'Voucher products');
         }
-        return "Tất cả sản phẩm";
+        if (type === 'category') return tr('Sản phẩm theo danh mục', 'Products by category');
+        if (type === 'brand') return tr('Sản phẩm theo thương hiệu', 'Products by brand');
+        return tr('Tất cả sản phẩm', 'All products');
     };
 
     useEffect(() => {
@@ -83,12 +123,12 @@ function ProductListPage({ type }) {
         setVoucherInfo(null);
         setPromotionInfo(null);
 
-        fetch(getApiUrl())
+        fetch(getApiUrl(), { headers: { 'Accept-Language': language, Accept: 'application/json' } })
             .then(async (res) => {
                 const data = await res.json();
 
                 if (!res.ok) {
-                    throw new Error(data?.message || 'Không tải được sản phẩm.');
+                    throw new Error(data?.message || tr('Không tải được sản phẩm.', 'Unable to load products.'));
                 }
 
                 return data;
@@ -115,13 +155,13 @@ function ProductListPage({ type }) {
             .catch((err) => {
                 console.error(err);
                 setProducts([]);
-                setLoadError(err.message || 'Không tải được sản phẩm.');
+                setLoadError(err.message || tr('Không tải được sản phẩm.', 'Unable to load products.'));
             })
             .finally(() => setLoading(false));
-    }, [type, value]);
+    }, [type, value, language]);
 
     useEffect(() => {
-        fetch(`${API_URL}/menu`)
+        fetch(withLanguage(`${API_URL}/menu`), { headers: { 'Accept-Language': language, Accept: 'application/json' } })
             .then((res) => res.json())
             .then((data) => {
                 const menuData = Array.isArray(data) ? data : data.data || [];
@@ -131,7 +171,7 @@ function ProductListPage({ type }) {
                 setAllCategories(childCategories);
             })
             .catch((err) => console.error(err));
-    }, []);
+    }, [language]);
 
     useEffect(() => {
         const mediaQuery = window.matchMedia('(max-width: 900px)');
@@ -201,12 +241,12 @@ function ProductListPage({ type }) {
             products
                 .map((p) => {
                     const id = p.brand_id || p.brand?.id;
-                    const name = p.brand_name || p.brand?.name;
+                    const name = getField(p.brand, 'name') || getField(p, 'brand_name') || p.brand_name || p.brand?.name;
                     return id && name ? [String(id), { id: String(id), name }] : null;
                 })
                 .filter(Boolean)
         ).values(),
-    ], [products]);
+    ], [products, language]);
 
     const productCategoryIds = useMemo(() =>
         [...new Set(products.map(getProductCategoryId).filter(Boolean))],
@@ -290,7 +330,7 @@ function ProductListPage({ type }) {
 
             increaseCartCount(1);
         } catch (error) {
-            alert(error.message || "Không thể thêm sản phẩm vào giỏ hàng.");
+            alert(error.message || tr('Không thể thêm sản phẩm vào giỏ hàng.', 'Unable to add product to cart.'));
         }
     };
     return (
@@ -302,7 +342,7 @@ function ProductListPage({ type }) {
                     type="button"
                     className={`product-filter-overlay ${filterOpen ? 'open' : ''}`}
                     onClick={() => setFilterOpen(false)}
-                    aria-label="Đóng bộ lọc sản phẩm"
+                    aria-label={tr('Đóng bộ lọc sản phẩm', 'Close product filters')}
                     tabIndex={filterOpen ? 0 : -1}
                 />
 
@@ -310,19 +350,19 @@ function ProductListPage({ type }) {
                 <aside
                     id="product-filter-drawer"
                     className={`voucher-filter-sidebar ${filterOpen ? 'open' : ''}`}
-                    aria-label="Bộ lọc sản phẩm"
+                    aria-label={tr('Bộ lọc sản phẩm', 'Product filters')}
                 >
                     <div className="sidebar-header">
                         <span className="sidebar-icon" aria-hidden="true">☰</span>
                         <div className="sidebar-header-copy">
-                            <h3>BỘ LỌC TÌM KIẾM</h3>
-                            <p className="sidebar-sub">Tối ưu lựa chọn của bạn</p>
+                            <h3>{tr('BỘ LỌC TÌM KIẾM', 'SEARCH FILTERS')}</h3>
+                            <p className="sidebar-sub">{tr('Tối ưu lựa chọn của bạn', 'Refine your selection')}</p>
                         </div>
                         <button
                             type="button"
                             className="filter-close-btn"
                             onClick={() => setFilterOpen(false)}
-                            aria-label="Đóng bộ lọc"
+                            aria-label={tr('Đóng bộ lọc', 'Close filters')}
                         >
                             ×
                         </button>
@@ -331,7 +371,7 @@ function ProductListPage({ type }) {
                     {/* Danh mục */}
                     <div className="filter-section">
                         <h4>
-                            <span className="filter-icon">🗂</span> Danh mục
+                            <span className="filter-icon">🗂</span> {tr('Danh mục', 'Category')}
                         </h4>
                         {filterCategories.map((item) => (
                             <label key={`cat-${item.id}`} className="filter-label">
@@ -341,7 +381,7 @@ function ProductListPage({ type }) {
                                     onChange={() => { toggleSet(setSelectedCategories, String(item.id)); setCurrentPage(1); }}
                                 />
                                 <span className="filter-custom-check" />
-                                {item.name || item.category_name}
+                                {getField(item, 'name') || item.category_name}
                             </label>
                         ))}
                     </div>
@@ -349,7 +389,7 @@ function ProductListPage({ type }) {
                     {/* Khoảng giá */}
                     <div className="filter-section">
                         <h4>
-                            <span className="filter-icon">💰</span> Khoảng giá
+                            <span className="filter-icon">💰</span> {tr('Khoảng giá', 'Price range')}
                         </h4>
                         <div className="price-range-wrap">
                             <input
@@ -363,7 +403,7 @@ function ProductListPage({ type }) {
                             />
                             <div className="price-range-labels">
                                 <span>0đ</span>
-                                <span>{Number(priceRange).toLocaleString("vi-VN")}đ</span>
+                                <span>{Number(priceRange).toLocaleString(locale)}đ</span>
                             </div>
                         </div>
                     </div>
@@ -371,7 +411,7 @@ function ProductListPage({ type }) {
                     {/* Thương hiệu */}
                     <div className="filter-section">
                         <h4>
-                            <span className="filter-icon">🏷</span> Thương hiệu
+                            <span className="filter-icon">🏷</span> {tr('Thương hiệu', 'Brand')}
                         </h4>
                         {filterBrands.map((item) => (
                             <label key={`brand-${item.id}`} className="filter-label">
@@ -389,7 +429,7 @@ function ProductListPage({ type }) {
                     {/* Đánh giá */}
                     <div className="filter-section">
                         <h4>
-                            <span className="filter-icon">⭐</span> Đánh giá
+                            <span className="filter-icon">⭐</span> {tr('Đánh giá', 'Rating')}
                         </h4>
                         {[5, 4, 3, 2, 1].map((star) => (
                             <label key={`rating-${star}`} className="filter-label">
@@ -403,7 +443,7 @@ function ProductListPage({ type }) {
                                 <span className="filter-custom-radio" />
                                 <span className="star-row">
                                     {"⭐".repeat(star)}
-                                    {star < 5 && <span className="star-suffix"> trở lên</span>}
+                                    {star < 5 && <span className="star-suffix"> {tr('trở lên', 'and up')}</span>}
                                 </span>
                             </label>
                         ))}
@@ -416,12 +456,12 @@ function ProductListPage({ type }) {
                                 onChange={(e) => { setSelectedRating(e.target.value); setCurrentPage(1); }}
                             />
                             <span className="filter-custom-radio" />
-                            Tất cả đánh giá
+                            {tr('Tất cả đánh giá', 'All ratings')}
                         </label>
                     </div>
 
                     <button className="clear-filter-btn" onClick={clearFilters}>
-                        Xóa bộ lọc
+                        {tr('Xóa bộ lọc', 'Clear filters')}
                     </button>
 
                     <button
@@ -429,7 +469,7 @@ function ProductListPage({ type }) {
                         className="filter-apply-btn"
                         onClick={() => setFilterOpen(false)}
                     >
-                        Xem {filteredProducts.length} sản phẩm
+                        {tr(`Xem ${filteredProducts.length} sản phẩm`, `View ${filteredProducts.length} products`)}
                     </button>
                 </aside>
 
@@ -437,16 +477,16 @@ function ProductListPage({ type }) {
                 <main className="voucher-products-content">
                     {/* Breadcrumb */}
                     <nav className="breadcrumb">
-                        <Link to="/">Trang chủ</Link>
+                        <Link to="/">{tr('Trang chủ', 'Home')}</Link>
                         <span className="breadcrumb-sep">›</span>
-                        <span>Sản phẩm</span>
+                        <span>{tr('Sản phẩm', 'Products')}</span>
                     </nav>
 
                     <h1 className="page-title">{getPageTitle()}</h1>
 
                     {type === "voucher" && voucherInfo?.applicable_scope && (
                         <p className="voucher-products-description">
-                            {voucherInfo.applicable_scope}
+                            {getField(voucherInfo, 'applicable_scope') || voucherInfo.applicable_scope}
                         </p>
                     )}
 
@@ -463,7 +503,7 @@ function ProductListPage({ type }) {
                                 <i />
                                 <i />
                             </span>
-                            <span>Bộ lọc tìm kiếm</span>
+                            <span>{tr('Bộ lọc tìm kiếm', 'Search filters')}</span>
                             {activeFilterCount > 0 && (
                                 <strong>{activeFilterCount}</strong>
                             )}
@@ -472,7 +512,7 @@ function ProductListPage({ type }) {
 
                     {loading && (
                         <div className="voucher-products-state">
-                            Đang tải sản phẩm...
+                            {tr('Đang tải sản phẩm...', 'Loading products...')}
                         </div>
                     )}
 
@@ -484,15 +524,15 @@ function ProductListPage({ type }) {
 
                     {!loading && !loadError && products.length === 0 && (
                         <div className="voucher-products-state">
-                            Chưa có sản phẩm nào được áp dụng voucher này.
+                            {tr('Chưa có sản phẩm phù hợp.', 'No matching products found.')}
                         </div>
                     )}
 
                     {/* Toolbar: đếm sản phẩm + sort */}
                     <div className="products-toolbar">
                         <p className="product-count">
-                            Hiển thị <strong>{pagedProducts.length}</strong> trên{" "}
-                            <strong>{filteredProducts.length}</strong> sản phẩm
+                            {tr('Hiển thị', 'Showing')} <strong>{pagedProducts.length}</strong> {tr('trên', 'of')}{" "}
+                            <strong>{filteredProducts.length}</strong> {tr('sản phẩm', 'products')}
                         </p>
                         <div className="sort-wrap">
                             <select
@@ -500,9 +540,9 @@ function ProductListPage({ type }) {
                                 value={priceSort}
                                 onChange={(e) => { setPriceSort(e.target.value); setCurrentPage(1); }}
                             >
-                                <option value="">Phổ biến nhất</option>
-                                <option value="asc">Giá thấp đến cao</option>
-                                <option value="desc">Giá cao đến thấp</option>
+                                <option value="">{tr('Phổ biến nhất', 'Most popular')}</option>
+                                <option value="asc">{tr('Giá thấp đến cao', 'Price: low to high')}</option>
+                                <option value="desc">{tr('Giá cao đến thấp', 'Price: high to low')}</option>
                             </select>
                         </div>
                     </div>
@@ -522,20 +562,20 @@ function ProductListPage({ type }) {
                                     style={{ textDecoration: 'none' }}
                                 >
                                     <div className="image-box">
-                                        <img src={getImageUrl(product)} alt={product.name} />
+                                        <img src={getImageUrl(product)} alt={getProductName(product) || product.name} />
                                         {badge && <span className="discount-badge">{badge}</span>}
-                                        {isHot && <span className="hot-badge">Bán chạy</span>}
+                                        {isHot && <span className="hot-badge">{tr('Bán chạy', 'Best seller')}</span>}
                                     </div>
 
                                     <div className="content">
                                         {(product.brand_name || product.brand?.name) && (
                                             <span className="product-brand">
-                                                {product.brand_name || product.brand?.name}
+                                                {getField(product.brand, 'name') || getField(product, 'brand_name') || product.brand_name || product.brand?.name}
                                             </span>
                                         )}
 
                                         <div className="content-name">
-                                            <h2>{product.name}</h2>
+                                            <h2>{getProductName(product) || product.name}</h2>
                                         </div>
 
                                         <RatingStars
@@ -547,11 +587,11 @@ function ProductListPage({ type }) {
 
                                         <div className="price-row">
                                             <span className="price-now">
-                                                {finalPrice.toLocaleString("vi-VN")}đ
+                                                {finalPrice.toLocaleString(locale)}đ
                                             </span>
                                             {product.promotions?.[0] && (
                                                 <span className="price-old">
-                                                    {Number(product.price).toLocaleString("vi-VN")}đ
+                                                    {Number(product.price).toLocaleString(locale)}đ
                                                 </span>
                                             )}
                                         </div>
@@ -562,12 +602,12 @@ function ProductListPage({ type }) {
                                                 className="buy-btn"
                                                 onClick={(e) => e.stopPropagation()}
                                             >
-                                                Mua ngay
+                                                {tr('Mua ngay', 'Buy now')}
                                             </button>
                                             <button
                                                 type="button"
                                                 className="cart-btn"
-                                                aria-label="Thêm vào giỏ"
+                                                aria-label={tr('Thêm vào giỏ', 'Add to cart')}
                                                 onClick={(e) => {
                                                     e.preventDefault();
                                                     e.stopPropagation();

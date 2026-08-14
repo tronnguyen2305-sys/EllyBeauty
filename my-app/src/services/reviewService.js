@@ -1,4 +1,5 @@
-import { API_URL } from "../config/apiConfig";
+import { API_URL } from '../config/environment';
+import { getCurrentLanguage, runtimeTr } from '../i18n/runtime';
 
 function getToken() {
   return (
@@ -14,6 +15,7 @@ function getHeaders() {
   return {
     "Content-Type": "application/json",
     Accept: "application/json",
+    'Accept-Language': getCurrentLanguage(),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
@@ -22,7 +24,7 @@ async function handleResponse(res) {
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
-    const error = new Error(data?.message || "Có lỗi xảy ra, vui lòng thử lại.");
+    const error = new Error(data?.message || runtimeTr('Có lỗi xảy ra, vui lòng thử lại.', 'Something went wrong. Please try again.'));
     error.status = res.status;
     error.data = data;
     throw error;
@@ -60,7 +62,7 @@ export async function submitProductReview(productId, { rating, comment }) {
   const token = getToken();
 
   if (!token) {
-    throw new Error("Bạn cần đăng nhập để đánh giá sản phẩm.");
+    throw new Error(runtimeTr('Bạn cần đăng nhập để đánh giá sản phẩm.', 'Please log in to review this product.'));
   }
 
   const res = await fetch(`${API_URL}/products/${productId}/reviews`, {

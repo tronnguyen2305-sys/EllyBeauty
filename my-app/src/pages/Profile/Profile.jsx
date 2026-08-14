@@ -39,11 +39,16 @@ import VoucherDetailModal from '../../components/VoucherList/VoucherDetailModal'
 import { useNavigate } from "react-router-dom";
 import { logoutApi } from "../../services/authApi";
 import { clearStoredCartCount } from "../../services/cartEvents";
-import { API_URL, BACKEND_URL as API_BASE } from "../../config/apiConfig";
+import { API_URL, BACKEND_URL as API_BASE } from '../../config/environment';
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
 const ORDERS_PER_PAGE = 3;
 
 
 function Profile() {
+    const { language, tr } = useTranslation();
+    const { getField } = useLocalizedField();
+    const locale = language === 'en' ? 'en-US' : 'vi-VN';
     const [user, setUser] = useState(null);
     const [error, setError] = useState('');
     const [activeTab, setActiveTab] = useState('info');
@@ -89,10 +94,10 @@ function Profile() {
     });
 
     const profileTabTitles = {
-        info: 'Thông tin tài khoản',
-        orders: 'Đơn hàng của tôi',
-        coupons: 'Mã giảm giá của tôi',
-        password: 'Đổi mật khẩu',
+        info: tr('Thông tin tài khoản', 'Account information'),
+        orders: tr('Đơn hàng của tôi', 'My orders'),
+        coupons: tr('Mã giảm giá của tôi', 'My vouchers'),
+        password: tr('Đổi mật khẩu', 'Change password'),
     };
 
     useEffect(() => {
@@ -124,13 +129,13 @@ function Profile() {
     };
 
     const formatCurrency = (value) => {
-        return new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + 'đ';
+        return new Intl.NumberFormat(locale).format(Number(value || 0)) + 'đ';
     };
 
     const formatDate = (dateValue) => {
         if (!dateValue) return '';
         const date = new Date(dateValue);
-        return date.toLocaleDateString('vi-VN');
+        return date.toLocaleDateString(locale);
     };
 
     const getImageUrl = (image) => {
@@ -152,16 +157,16 @@ function Profile() {
         switch (status) {
             case 'pending':
             case 'confirmed':
-                return { label: 'CHỜ XÁC NHẬN', className: 'status-pending' };
+                return { label: tr('CHỜ XÁC NHẬN', 'PENDING CONFIRMATION'), className: 'status-pending' };
             case 'shipping':
             case 'delivering':
-                return { label: 'ĐANG VẬN CHUYỂN', className: 'status-shipping' };
+                return { label: tr('ĐANG VẬN CHUYỂN', 'SHIPPING'), className: 'status-shipping' };
             case 'completed':
             case 'delivered':
-                return { label: 'ĐÃ GIAO', className: 'status-completed' };
+                return { label: tr('ĐÃ GIAO', 'DELIVERED'), className: 'status-completed' };
             case 'cancelled':
             case 'canceled':
-                return { label: 'ĐÃ HỦY', className: 'status-cancelled' };
+                return { label: tr('ĐÃ HỦY', 'CANCELLED'), className: 'status-cancelled' };
             default:
                 return { label: (status || '').toUpperCase(), className: 'status-default' };
         }
@@ -199,7 +204,7 @@ function Profile() {
             setMyVouchers([]);
             setVoucherError(
                 err.response?.data?.message
-                || 'Không tải được danh sách mã giảm giá.'
+                || tr('Không tải được danh sách mã giảm giá.', 'Unable to load your vouchers.')
             );
         } finally {
             setVoucherLoading(false);
@@ -207,13 +212,13 @@ function Profile() {
     };
 
     const getVoucherTitle = (voucher) => {
-        if (voucher?.is_free_shipping) return 'Miễn phí ship';
+        if (voucher?.is_free_shipping) return tr('Miễn phí ship', 'Free shipping');
 
         if (voucher?.discount_type === 'percent') {
-            return `Giảm ${Number(voucher.discount_value || 0)}%`;
+            return tr(`Giảm ${Number(voucher.discount_value || 0)}%`, `${Number(voucher.discount_value || 0)}% off`);
         }
 
-        return `Giảm ${formatCurrency(voucher?.discount_value || 0)}`;
+        return tr(`Giảm ${formatCurrency(voucher?.discount_value || 0)}`, `${formatCurrency(voucher?.discount_value || 0)} off`);
     };
 
     const getVoucherCondition = (voucher) => {
@@ -222,10 +227,10 @@ function Profile() {
         const minOrder = Number(voucher?.min_order_value || 0);
 
         if (maxDiscount > 0) {
-            parts.push(`Tối đa ${formatCurrency(maxDiscount)}`);
+            parts.push(tr(`Tối đa ${formatCurrency(maxDiscount)}`, `Up to ${formatCurrency(maxDiscount)}`));
         }
 
-        parts.push(`Đơn tối thiểu ${formatCurrency(minOrder)}`);
+        parts.push(tr(`Đơn tối thiểu ${formatCurrency(minOrder)}`, `Minimum order ${formatCurrency(minOrder)}`));
         return parts.join(' • ');
     };
 
@@ -233,13 +238,13 @@ function Profile() {
         const remaining = voucher?.remaining_quantity;
 
         if (remaining !== null && remaining !== undefined) {
-            return `x ${Number(remaining).toLocaleString('vi-VN')} lượt`;
+            return tr(`x ${Number(remaining).toLocaleString(locale)} lượt`, `x ${Number(remaining).toLocaleString(locale)} uses`);
         }
 
         const quantity = Number(voucher?.quantity || 0);
         return quantity > 0
-            ? `x ${quantity.toLocaleString('vi-VN')} lượt`
-            : 'Không giới hạn';
+            ? tr(`x ${quantity.toLocaleString(locale)} lượt`, `x ${quantity.toLocaleString(locale)} uses`)
+            : tr('Không giới hạn', 'Unlimited');
     };
 
     const getVoucherTheme = (voucher, index = 0) => {
@@ -330,7 +335,7 @@ function Profile() {
 
             if (!valid) {
                 // 13. Thông báo: "Không thể hủy đơn hàng ở trạng thái hiện tại"
-                setCancelError(res.data?.message || 'Không thể hủy đơn hàng ở trạng thái hiện tại');
+                setCancelError(res.data?.message || tr('Không thể hủy đơn hàng ở trạng thái hiện tại', 'This order cannot be cancelled in its current status.'));
                 return;
             }
 
@@ -340,7 +345,7 @@ function Profile() {
             setShowCancelDialog(true);
         } catch (err) {
             console.error('CHECK ORDER STATUS ERROR:', err);
-            setCancelError('Không thể hủy đơn hàng ở trạng thái hiện tại');
+            setCancelError(tr('Không thể hủy đơn hàng ở trạng thái hiện tại', 'This order cannot be cancelled in its current status.'));
         }
     };
 
@@ -360,7 +365,7 @@ function Profile() {
     // Boundary HuyDonHang: 16. Nhập lý do hủy và xác nhận -> 20. submitCancelOrder(orderId, reason)
     const handleSubmitCancelOrder = async () => {
         if (!cancelReason.trim()) {
-            setCancelError('Vui lòng nhập lý do hủy đơn hàng');
+            setCancelError(tr('Vui lòng nhập lý do hủy đơn hàng', 'Please enter a reason for cancellation.'));
             return;
         }
 
@@ -374,7 +379,7 @@ function Profile() {
             await fetchOrders();
         } catch (err) {
             console.error('SUBMIT CANCEL ORDER ERROR:', err);
-            setCancelError(err.response?.data?.message || 'Hủy đơn hàng thất bại, vui lòng thử lại');
+            setCancelError(err.response?.data?.message || tr('Hủy đơn hàng thất bại, vui lòng thử lại', 'Unable to cancel the order. Please try again.'));
         }
     };
     const navigate = useNavigate();
@@ -387,7 +392,7 @@ function Profile() {
                 await logoutApi();
             }
         } catch (error) {
-            console.error("Lỗi đăng xuất:", error);
+            console.error('LOGOUT ERROR:', error);
         } finally {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
@@ -408,7 +413,7 @@ function Profile() {
                 const currentUser = res.data?.data?.user;
 
                 if (!currentUser) {
-                    setError('Không tải được thông tin tài khoản');
+                    setError(tr('Không tải được thông tin tài khoản', 'Unable to load account information.'));
                     return;
                 }
 
@@ -431,12 +436,12 @@ function Profile() {
                 ]);
             } catch (err) {
                 console.error(err);
-                setError('Bạn chưa đăng nhập hoặc token không hợp lệ');
+                setError(tr('Bạn chưa đăng nhập hoặc token không hợp lệ', 'You are not logged in or the token is invalid.'));
             }
         };
 
         loadProfile();
-    }, []);
+    }, [language]);
 
     const handleChangeInfo = (e) => {
         setFormData({
@@ -486,10 +491,10 @@ function Profile() {
                 fileInputRef.current.value = '';
             }
 
-            alert('Cập nhật ảnh đại diện thành công!');
+            alert(tr('Cập nhật ảnh đại diện thành công!', 'Profile photo updated successfully!'));
         } catch (err) {
             console.error(err.response?.data || err);
-            alert(err.response?.data?.message || 'Upload avatar thất bại');
+            alert(err.response?.data?.message || tr('Upload avatar thất bại', 'Unable to upload profile photo.'));
         }
     };
 
@@ -526,10 +531,10 @@ function Profile() {
             localStorage.setItem('user', JSON.stringify(updatedUser));
             window.dispatchEvent(new Event('authChanged'));
 
-            alert('Cập nhật thông tin thành công!');
+            alert(tr('Cập nhật thông tin thành công!', 'Profile updated successfully!'));
         } catch (err) {
             console.error(err.response?.data || err);
-            alert(err.response?.data?.message || 'Cập nhật thông tin thất bại!');
+            alert(err.response?.data?.message || tr('Cập nhật thông tin thất bại!', 'Unable to update profile!'));
         }
     };
 
@@ -541,17 +546,17 @@ function Profile() {
             !passwordData.newPassword ||
             !passwordData.confirmPassword
         ) {
-            alert('Vui lòng nhập đầy đủ thông tin!');
+            alert(tr('Vui lòng nhập đầy đủ thông tin!', 'Please complete all required information!'));
             return;
         }
 
         if (passwordData.newPassword !== passwordData.confirmPassword) {
-            alert('Mật khẩu xác nhận không khớp!');
+            alert(tr('Mật khẩu xác nhận không khớp!', 'Password confirmation does not match!'));
             return;
         }
 
         if (passwordData.newPassword.length < 6) {
-            alert('Mật khẩu mới phải từ 6 ký tự trở lên!');
+            alert(tr('Mật khẩu mới phải từ 6 ký tự trở lên!', 'The new password must be at least 6 characters!'));
             return;
         }
 
@@ -562,7 +567,7 @@ function Profile() {
                 password_confirmation: passwordData.confirmPassword,
             });
 
-            alert('Đổi mật khẩu thành công!');
+            alert(tr('Đổi mật khẩu thành công!', 'Password changed successfully!'));
 
             setPasswordData({
                 currentPassword: '',
@@ -571,7 +576,7 @@ function Profile() {
             });
         } catch (err) {
             console.error(err.response?.data || err);
-            alert(err.response?.data?.message || 'Đổi mật khẩu thất bại!');
+            alert(err.response?.data?.message || tr('Đổi mật khẩu thất bại!', 'Unable to change password!'));
         }
     };
 
@@ -587,31 +592,31 @@ function Profile() {
         const code = voucherCode.trim();
 
         if (!code) {
-            setVoucherActionMessage('Vui lòng nhập mã voucher.');
+            setVoucherActionMessage(tr('Vui lòng nhập mã voucher.', 'Please enter a voucher code.'));
             return;
         }
 
         try {
-            setVoucherActionMessage('Đang lưu mã giảm giá...');
+            setVoucherActionMessage(tr('Đang lưu mã giảm giá...', 'Saving voucher...'));
             const res = await saveVoucherByCodeApi(code);
 
             setVoucherCode('');
             setVoucherActionMessage(
                 res.data?.message
-                || 'Đã lưu mã giảm giá vào tài khoản.'
+                || tr('Đã lưu mã giảm giá vào tài khoản.', 'Voucher saved to your account.')
             );
 
             await fetchMyVouchers();
         } catch (err) {
             setVoucherActionMessage(
                 err.response?.data?.message
-                || 'Không thể lưu mã giảm giá.'
+                || tr('Không thể lưu mã giảm giá.', 'Unable to save the voucher.')
             );
         }
     };
 
     if (error) return <h2 className="profile-error">{error}</h2>;
-    if (!user) return <h2 className="profile-loading">Đang tải...</h2>;
+    if (!user) return <h2 className="profile-loading">{tr('Đang tải...', 'Loading...')}</h2>;
 
     return (
         <>
@@ -622,7 +627,7 @@ function Profile() {
                     type="button"
                     className={`profile-sidebar-overlay ${profileMenuOpen ? 'open' : ''}`}
                     onClick={() => setProfileMenuOpen(false)}
-                    aria-label="Đóng menu tài khoản"
+                    aria-label={tr('Đóng menu tài khoản', 'Close account menu')}
                     tabIndex={profileMenuOpen ? 0 : -1}
                 />
 
@@ -631,14 +636,14 @@ function Profile() {
                         type="button"
                         className="profile-menu-toggle"
                         onClick={() => setProfileMenuOpen(true)}
-                        aria-label="Mở menu tài khoản"
+                        aria-label={tr('Mở menu tài khoản', 'Open account menu')}
                         aria-controls="profile-navigation"
                         aria-expanded={profileMenuOpen}
                     >
                         <FaBars />
                     </button>
                     <div className="profile-mobile-title">
-                        <span>Tài khoản của tôi</span>
+                        <span>{tr('Tài khoản của tôi', 'My account')}</span>
                         <strong>{profileTabTitles[activeTab]}</strong>
                     </div>
                 </div>
@@ -646,14 +651,14 @@ function Profile() {
                 <aside
                     id="profile-navigation"
                     className={`profile-sidebar ${profileMenuOpen ? 'open' : ''}`}
-                    aria-label="Menu tài khoản"
+                    aria-label={tr('Menu tài khoản', 'Account menu')}
                 >
                     <div className="profile-sidebar-mobile-head">
-                        <strong>Tài khoản của tôi</strong>
+                        <strong>{tr('Tài khoản của tôi', 'My account')}</strong>
                         <button
                             type="button"
                             onClick={() => setProfileMenuOpen(false)}
-                            aria-label="Đóng menu tài khoản"
+                            aria-label={tr('Đóng menu tài khoản', 'Close account menu')}
                         >
                             <FaTimes />
                         </button>
@@ -701,7 +706,7 @@ function Profile() {
                             onClick={() => selectProfileTab('info')}
                         >
                             <FaRegUser />
-                            <span>Thông tin tài khoản</span>
+                            <span>{tr('Thông tin tài khoản', 'Account information')}</span>
                         </li>
 
                         <li
@@ -709,7 +714,7 @@ function Profile() {
                             onClick={() => selectProfileTab('orders')}
                         >
                             <FaShoppingBag />
-                            <span>Đơn hàng của tôi</span>
+                            <span>{tr('Đơn hàng của tôi', 'My orders')}</span>
                         </li>
 
                         <li
@@ -717,7 +722,7 @@ function Profile() {
                             onClick={() => selectProfileTab('coupons')}
                         >
                             <FaTicketAlt />
-                            <span>Mã giảm giá của tôi</span>
+                            <span>{tr('Mã giảm giá của tôi', 'My vouchers')}</span>
                         </li>
 
                         <li
@@ -725,7 +730,7 @@ function Profile() {
                             onClick={() => selectProfileTab('password')}
                         >
                             <FaLock />
-                            <span>Đổi mật khẩu</span>
+                            <span>{tr('Đổi mật khẩu', 'Change password')}</span>
                         </li>
                     </ul>
 
@@ -735,7 +740,7 @@ function Profile() {
                         onClick={handleLogout}
                     >
                         <FaSignOutAlt />
-                        <span>Đăng xuất</span>
+                        <span>{tr('Đăng xuất', 'Logout')}</span>
                     </button>
                 </aside>
 
@@ -744,14 +749,14 @@ function Profile() {
                     {activeTab === 'info' && (
                         <>
                             <form className="profile-card" onSubmit={handleSaveInfo}>
-                                <h2>Thông tin tài khoản</h2>
+                                <h2>{tr('Thông tin tài khoản', 'Account information')}</h2>
                                 <p className="profile-card-subtitle">
-                                    Cập nhật thông tin cá nhân của bạn để nhận các ưu đãi tốt nhất từ Elly Beauty.
+                                    {tr('Cập nhật thông tin cá nhân của bạn để nhận các ưu đãi tốt nhất từ Elly Beauty.', 'Keep your personal information up to date to receive the best Elly Beauty offers.')}
                                 </p>
 
                                 <div className="info-grid">
                                     <div className="form-group">
-                                        <label>Họ và tên</label>
+                                        <label>{tr('Họ và tên', 'Full name')}</label>
                                         <input
                                             type="text"
                                             name="name"
@@ -761,18 +766,18 @@ function Profile() {
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Tên đăng nhập</label>
+                                        <label>{tr('Tên đăng nhập', 'Username')}</label>
                                         <input
                                             type="text"
                                             name="username"
                                             value={formData.username}
                                             disabled
                                         />
-                                        <span className="field-hint">Tên đăng nhập không thể thay đổi</span>
+                                        <span className="field-hint">{tr('Tên đăng nhập không thể thay đổi', 'Username cannot be changed')}</span>
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Địa chỉ Email</label>
+                                        <label>{tr('Địa chỉ Email', 'Email address')}</label>
                                         <input
                                             type="email"
                                             name="email"
@@ -782,7 +787,7 @@ function Profile() {
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Số điện thoại</label>
+                                        <label>{tr('Số điện thoại', 'Phone number')}</label>
                                         <input
                                             type="text"
                                             name="phone"
@@ -792,7 +797,7 @@ function Profile() {
                                     </div>
 
                                     <div className="form-group full-width">
-                                        <label>Địa chỉ nhận hàng</label>
+                                        <label>{tr('Địa chỉ nhận hàng', 'Shipping address')}</label>
                                         <input
                                             type="text"
                                             name="address"
@@ -802,7 +807,7 @@ function Profile() {
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Giới tính</label>
+                                        <label>{tr('Giới tính', 'Gender')}</label>
                                         <div className="gender-options">
                                             <label className="radio-option">
                                                 <input
@@ -812,7 +817,7 @@ function Profile() {
                                                     checked={formData.gender === 'female'}
                                                     onChange={handleChangeInfo}
                                                 />
-                                                <span>Nữ</span>
+                                                <span>{tr('Nữ', 'Female')}</span>
                                             </label>
 
                                             <label className="radio-option">
@@ -823,7 +828,7 @@ function Profile() {
                                                     checked={formData.gender === 'male'}
                                                     onChange={handleChangeInfo}
                                                 />
-                                                <span>Nam</span>
+                                                <span>{tr('Nam', 'Male')}</span>
                                             </label>
 
                                             <label className="radio-option">
@@ -834,13 +839,13 @@ function Profile() {
                                                     checked={formData.gender === 'other'}
                                                     onChange={handleChangeInfo}
                                                 />
-                                                <span>Khác</span>
+                                                <span>{tr('Khác', 'Other')}</span>
                                             </label>
                                         </div>
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Ngày sinh</label>
+                                        <label>{tr('Ngày sinh', 'Date of birth')}</label>
                                         <div className="date-input-wrapper">
                                             <input
                                                 type="date"
@@ -855,15 +860,15 @@ function Profile() {
 
                                 <div className="button-right">
                                     <button type="submit" className="save-btn">
-                                        Lưu thay đổi
+                                        {tr('Lưu thay đổi', 'Save changes')}
                                     </button>
                                 </div>
                             </form>
 
                             <div className="profile-card security-card">
                                 <div className="security-info">
-                                    <h4>Bảo mật tài khoản</h4>
-                                    <p>Lần thay đổi mật khẩu cuối cùng là 3 tháng trước.</p>
+                                    <h4>{tr('Bảo mật tài khoản', 'Account security')}</h4>
+                                    <p>{tr('Lần thay đổi mật khẩu cuối cùng là 3 tháng trước.', 'Protect your account by updating your password regularly.')}</p>
                                 </div>
 
                                 <button
@@ -871,7 +876,7 @@ function Profile() {
                                     className="change-password-now-btn"
                                     onClick={() => selectProfileTab('password')}
                                 >
-                                    <FaLock /> Đổi mật khẩu ngay
+                                    <FaLock /> {tr('Đổi mật khẩu ngay', 'Change password now')}
                                 </button>
                             </div>
                         </>
@@ -880,18 +885,18 @@ function Profile() {
                     {/* ===== ĐỔI MẬT KHẨU ===== */}
                     {activeTab === 'password' && (
                         <form className="profile-card" onSubmit={handleChangePasswordSubmit}>
-                            <h2>Đổi mật khẩu</h2>
+                            <h2>{tr('Đổi mật khẩu', 'Change password')}</h2>
                             <p className="profile-card-subtitle">
-                                Để bảo mật tài khoản, vui lòng không chia sẻ mật khẩu cho người khác.
+                                {tr('Để bảo mật tài khoản, vui lòng không chia sẻ mật khẩu cho người khác.', 'For account security, do not share your password with anyone.')}
                             </p>
 
                             <div className="form-group full-width">
-                                <label>Mật khẩu hiện tại</label>
+                                <label>{tr('Mật khẩu hiện tại', 'Current password')}</label>
                                 <div className="password-input-wrapper">
                                     <input
                                         type={showCurrentPassword ? 'text' : 'password'}
                                         name="currentPassword"
-                                        placeholder="Nhập mật khẩu hiện tại"
+                                        placeholder={tr('Nhập mật khẩu hiện tại', 'Enter current password')}
                                         value={passwordData.currentPassword}
                                         onChange={handleChangePassword}
                                     />
@@ -907,12 +912,12 @@ function Profile() {
 
                             <div className="password-grid">
                                 <div className="form-group">
-                                    <label>Mật khẩu mới</label>
+                                    <label>{tr('Mật khẩu mới', 'New password')}</label>
                                     <div className="password-input-wrapper">
                                         <input
                                             type={showNewPassword ? 'text' : 'password'}
                                             name="newPassword"
-                                            placeholder="Mật khẩu mới"
+                                            placeholder={tr('Mật khẩu mới', 'New password')}
                                             value={passwordData.newPassword}
                                             onChange={handleChangePassword}
                                         />
@@ -927,12 +932,12 @@ function Profile() {
                                 </div>
 
                                 <div className="form-group">
-                                    <label>Xác nhận mật khẩu</label>
+                                    <label>{tr('Xác nhận mật khẩu', 'Confirm password')}</label>
                                     <div className="password-input-wrapper">
                                         <input
                                             type={showConfirmPassword ? 'text' : 'password'}
                                             name="confirmPassword"
-                                            placeholder="Nhập lại mật khẩu mới"
+                                            placeholder={tr('Nhập lại mật khẩu mới', 'Re-enter new password')}
                                             value={passwordData.confirmPassword}
                                             onChange={handleChangePassword}
                                         />
@@ -948,29 +953,29 @@ function Profile() {
                             </div>
 
                             <div className="password-rules-box">
-                                <h4>QUY ĐỊNH VỀ MẬT KHẨU AN TOÀN</h4>
+                                <h4>{tr('QUY ĐỊNH VỀ MẬT KHẨU AN TOÀN', 'PASSWORD SECURITY RULES')}</h4>
                                 <div className="password-rules-grid">
                                     <div className="rule-item">
-                                        <FaCheckCircle /> <span>Ít nhất 8 ký tự</span>
+                                        <FaCheckCircle /> <span>{tr('Ít nhất 8 ký tự', 'At least 8 characters')}</span>
                                     </div>
                                     <div className="rule-item">
-                                        <FaCheckCircle /> <span>Bao gồm chữ cái và số</span>
+                                        <FaCheckCircle /> <span>{tr('Bao gồm chữ cái và số', 'Include letters and numbers')}</span>
                                     </div>
                                     <div className="rule-item">
-                                        <FaCheckCircle /> <span>Chứa ký tự đặc biệt (!@#...)</span>
+                                        <FaCheckCircle /> <span>{tr('Chứa ký tự đặc biệt (!@#...)', 'Include a special character (!@#...)')}</span>
                                     </div>
                                     <div className="rule-item">
-                                        <FaCheckCircle /> <span>Không chứa thông tin cá nhân</span>
+                                        <FaCheckCircle /> <span>{tr('Không chứa thông tin cá nhân', 'Do not include personal information')}</span>
                                     </div>
                                 </div>
                             </div>
 
                             <div className="password-actions">
                                 <button type="submit" className="update-password-btn">
-                                    Cập nhật mật khẩu
+                                    {tr('Cập nhật mật khẩu', 'Update password')}
                                 </button>
                                 <button type="button" className="cancel-btn" onClick={handleCancelPassword}>
-                                    Hủy bỏ
+                                    {tr('Hủy bỏ', 'Cancel')}
                                 </button>
                             </div>
                         </form>
@@ -981,7 +986,7 @@ function Profile() {
                         <div className="profile-card order-card">
                             {!selectedOrder ? (
                                 <>
-                                    <h2>Đơn hàng của tôi</h2>
+                                    <h2>{tr('Đơn hàng của tôi', 'My orders')}</h2>
 
                                     <div className="order-tabs">
                                         <button
@@ -989,7 +994,7 @@ function Profile() {
                                             className={orderTab === 'all' ? 'order-tab active' : 'order-tab'}
                                             onClick={() => handleOrderTabChange('all')}
                                         >
-                                            Tất cả
+                                            {tr('Tất cả', 'All')}
                                         </button>
 
                                         <button
@@ -997,7 +1002,7 @@ function Profile() {
                                             className={orderTab === 'confirmed' ? 'order-tab active' : 'order-tab'}
                                             onClick={() => handleOrderTabChange('confirmed')}
                                         >
-                                            Chờ xác nhận
+                                            {tr('Chờ xác nhận', 'Pending')}
                                         </button>
 
                                         <button
@@ -1005,7 +1010,7 @@ function Profile() {
                                             className={orderTab === 'shipping' ? 'order-tab active' : 'order-tab'}
                                             onClick={() => handleOrderTabChange('shipping')}
                                         >
-                                            Đang vận chuyển
+                                            {tr('Đang vận chuyển', 'Shipping')}
                                         </button>
 
                                         <button
@@ -1013,7 +1018,7 @@ function Profile() {
                                             className={orderTab === 'completed' ? 'order-tab active' : 'order-tab'}
                                             onClick={() => handleOrderTabChange('completed')}
                                         >
-                                            Đã giao
+                                            {tr('Đã giao', 'Delivered')}
                                         </button>
 
                                         <button
@@ -1021,24 +1026,24 @@ function Profile() {
                                             className={orderTab === 'cancelled' ? 'order-tab active' : 'order-tab'}
                                             onClick={() => handleOrderTabChange('cancelled')}
                                         >
-                                            Đã hủy
+                                            {tr('Đã hủy', 'Cancelled')}
                                         </button>
                                     </div>
 
                                     <div className="order-content">
                                         {filteredOrders.length === 0 ? (
-                                            <p className="empty-text">Bạn chưa có đơn hàng nào.</p>
+                                            <p className="empty-text">{tr('Bạn chưa có đơn hàng nào.', 'You have no orders yet.')}</p>
                                         ) : (
                                             <>
                                                 <div className="orders-table-wrapper">
                                                     <table className="orders-table">
                                                         <thead>
                                                             <tr>
-                                                                <th>Mã đơn hàng</th>
-                                                                <th>Ngày mua</th>
-                                                                <th>Tổng tiền</th>
-                                                                <th>Trạng thái</th>
-                                                                <th>Thao tác</th>
+                                                                <th>{tr('Mã đơn hàng', 'Order code')}</th>
+                                                                <th>{tr('Ngày mua', 'Order date')}</th>
+                                                                <th>{tr('Tổng tiền', 'Total')}</th>
+                                                                <th>{tr('Trạng thái', 'Status')}</th>
+                                                                <th>{tr('Thao tác', 'Actions')}</th>
                                                             </tr>
                                                         </thead>
 
@@ -1048,7 +1053,7 @@ function Profile() {
                                                                 return (
                                                                     <tr key={order.raw_id || order.id}>
                                                                         <td className="order-code-cell">
-                                                                            {order.id || 'Chưa có mã'}
+                                                                            {order.id || tr('Chưa có mã', 'No code')}
                                                                         </td>
                                                                         <td>{order.date || formatDate(order.created_at)}</td>
                                                                         <td className="order-total-text">
@@ -1065,7 +1070,7 @@ function Profile() {
                                                                                 className="order-detail-btn"
                                                                                 onClick={() => handleViewOrderDetail(order)}
                                                                             >
-                                                                                Chi tiết
+                                                                                {tr('Chi tiết', 'Details')}
                                                                             </button>
                                                                         </td>
                                                                     </tr>
@@ -1077,7 +1082,7 @@ function Profile() {
 
                                                 <div className="orders-pagination">
                                                     <span className="orders-pagination-info">
-                                                        Hiển thị {paginatedOrders.length} trên {filteredOrders.length} đơn hàng
+                                                        {tr('Hiển thị', 'Showing')} {paginatedOrders.length} {tr('trên', 'of')} {filteredOrders.length} {tr('đơn hàng', 'orders')}
                                                     </span>
 
                                                     <div className="pagination-controls">
@@ -1123,7 +1128,7 @@ function Profile() {
                                             className="back-order-btn"
                                             onClick={() => setSelectedOrder(null)}
                                         >
-                                            ← Quay lại
+                                            {tr('← Quay lại', '← Back')}
                                         </button>
 
                                         <span>{getStatusBadge(selectedOrder.status).label}</span>
@@ -1138,17 +1143,17 @@ function Profile() {
                                                     {image ? (
                                                         <img
                                                             src={getImageUrl(image)}
-                                                            alt={item.name || 'Sản phẩm'}
+                                                            alt={getField(item, 'name') || item.name || tr('Sản phẩm', 'Product')}
                                                             onError={(e) => {
                                                                 e.currentTarget.src = 'https://via.placeholder.com/80x80?text=SP';
                                                             }}
                                                         />
                                                     ) : (
-                                                        <div className="order-product-placeholder">Ảnh</div>
+                                                        <div className="order-product-placeholder">{tr('Ảnh', 'Image')}</div>
                                                     )}
 
                                                     <div>
-                                                        <h3>{item.name || 'Sản phẩm'}</h3>
+                                                        <h3>{getField(item, 'name') || item.name || tr('Sản phẩm', 'Product')}</h3>
                                                         <span>x{item.quantity}</span>
                                                     </div>
                                                 </div>
@@ -1162,7 +1167,7 @@ function Profile() {
 
                                     <div className="order-detail-footer">
                                         <div className="order-total-box">
-                                            <span>Thành tiền:</span>
+                                            <span>{tr('Thành tiền:', 'Total:')}</span>
                                             <strong>{selectedOrder.total || formatCurrency(selectedOrder.total_amount)}</strong>
                                         </div>
 
@@ -1174,7 +1179,7 @@ function Profile() {
                                             {selectedOrder.status === 'pending' || selectedOrder.status === 'confirmed' ? (
                                                 <>
                                                     <button type="button" className="contact-btn">
-                                                        Liên hệ
+                                                        {tr('Liên hệ', 'Contact')}
                                                     </button>
 
                                                     <button
@@ -1182,13 +1187,13 @@ function Profile() {
                                                         className="cancel-order-btn"
                                                         onClick={handleOpenCancelOrder}
                                                     >
-                                                        Hủy đơn hàng
+                                                        {tr('Hủy đơn hàng', 'Cancel order')}
                                                     </button>
                                                 </>
                                             ) : selectedOrder.status === 'shipping' || selectedOrder.status === 'delivering' ? (
                                                 <>
                                                     <button type="button" className="contact-btn">
-                                                        Liên hệ
+                                                        {tr('Liên hệ', 'Contact')}
                                                     </button>
 
                                                     <button
@@ -1196,17 +1201,17 @@ function Profile() {
                                                         className="cancel-order-btn disabled"
                                                         disabled
                                                     >
-                                                        Hủy đơn hàng
+                                                        {tr('Hủy đơn hàng', 'Cancel order')}
                                                     </button>
                                                 </>
                                             ) : (
                                                 <>
                                                     <button type="button" className="review-btn">
-                                                        Đánh Giá
+                                                        {tr('Đánh Giá', 'Review')}
                                                     </button>
 
                                                     <button type="button" className="buy-again-btn">
-                                                        Mua Lại
+                                                        {tr('Mua Lại', 'Buy again')}
                                                     </button>
                                                 </>
                                             )}
@@ -1226,13 +1231,13 @@ function Profile() {
                             <div className="cancel-order-modal" style={{
                                 background: '#fff', borderRadius: 12, padding: 24, width: 400, maxWidth: '90%',
                             }}>
-                                <h3 style={{ marginTop: 0 }}>Hủy đơn hàng</h3>
-                                <p>Vui lòng cho biết lý do bạn muốn hủy đơn hàng này:</p>
+                                <h3 style={{ marginTop: 0 }}>{tr('Hủy đơn hàng', 'Cancel order')}</h3>
+                                <p>{tr('Vui lòng cho biết lý do bạn muốn hủy đơn hàng này:', 'Please tell us why you want to cancel this order:')}</p>
 
                                 <textarea
                                     value={cancelReason}
                                     onChange={(e) => { setCancelReason(e.target.value); setCancelError(''); }}
-                                    placeholder="Nhập lý do hủy đơn hàng..."
+                                    placeholder={tr('Nhập lý do hủy đơn hàng...', 'Enter cancellation reason...')}
                                     rows={4}
                                     style={{ width: '100%', resize: 'vertical', padding: 8, boxSizing: 'border-box' }}
                                 />
@@ -1243,10 +1248,10 @@ function Profile() {
 
                                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 16 }}>
                                     <button type="button" className="contact-btn" onClick={handleCancelAction}>
-                                        Không
+                                        {tr('Không', 'No')}
                                     </button>
                                     <button type="button" className="cancel-order-btn" onClick={handleSubmitCancelOrder}>
-                                        Hủy đơn hàng
+                                        {tr('Hủy đơn hàng', 'Cancel order')}
                                     </button>
                                 </div>
                             </div>
@@ -1258,9 +1263,9 @@ function Profile() {
                         <div className="profile-card voucher-card">
                             <div className="voucher-header">
                                 <div>
-                                    <h2>Mã giảm giá của tôi</h2>
+                                    <h2>{tr('Mã giảm giá của tôi', 'My vouchers')}</h2>
                                     <p className="profile-card-subtitle">
-                                        Lưu và quản lý các mã ưu đãi độc quyền từ Elly Beauty.
+                                        {tr('Lưu và quản lý các mã ưu đãi độc quyền từ Elly Beauty.', 'Save and manage your exclusive Elly Beauty vouchers.')}
                                     </p>
                                 </div>
 
@@ -1275,7 +1280,7 @@ function Profile() {
 
                             {voucherLoading && (
                                 <div className="voucher-state-box">
-                                    Đang tải mã giảm giá...
+                                    {tr('Đang tải mã giảm giá...', 'Loading vouchers...')}
                                 </div>
                             )}
 
@@ -1287,7 +1292,7 @@ function Profile() {
 
                             {!voucherLoading && !voucherError && myVouchers.length === 0 && (
                                 <div className="voucher-state-box">
-                                    Bạn chưa lưu mã giảm giá nào.
+                                    {tr('Bạn chưa lưu mã giảm giá nào.', 'You have not saved any vouchers yet.')}
                                 </div>
                             )}
 
@@ -1327,7 +1332,7 @@ function Profile() {
                                                             className="voucher-condition-link"
                                                             onClick={() => openVoucherDetail(voucher)}
                                                         >
-                                                            Điều kiện
+                                                            {tr('Điều kiện', 'Conditions')}
                                                         </button>
 
                                                         <button
@@ -1335,7 +1340,7 @@ function Profile() {
                                                             className="voucher-use-btn"
                                                             onClick={() => navigate(`/voucher/${voucher.id}/products`)}
                                                         >
-                                                            DÙNG NGAY
+                                                            {tr('DÙNG NGAY', 'USE NOW')}
                                                         </button>
                                                     </div>
                                                 </div>

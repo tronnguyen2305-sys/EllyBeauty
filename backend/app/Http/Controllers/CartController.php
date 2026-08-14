@@ -15,9 +15,7 @@ use Illuminate\Http\JsonResponse;
 
 class CartController extends Controller
 {
-    /**
-     * Lấy giỏ hàng của user hiện tại (kèm items + sản phẩm + ảnh)
-     */
+
     public function index(): JsonResponse
     {
         $user = Auth::user();

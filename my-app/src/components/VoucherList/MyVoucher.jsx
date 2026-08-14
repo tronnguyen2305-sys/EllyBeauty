@@ -3,9 +3,11 @@ import "./MyVoucher.css";
 import { useNavigate } from "react-router-dom";
 import VoucherDetailModal from "./VoucherDetailModal";
 import { getMyVouchersApi, getVoucherDetailApi } from "../../services/authApi";
+import { useTranslation } from '../../hooks/useTranslation';
 
 export default function MyVoucher() {
     const navigate = useNavigate();
+    const { language, tr } = useTranslation();
     const [myVouchers, setMyVouchers] = useState([]);
     const [selected, setSelected] = useState(null);
 
@@ -15,7 +17,7 @@ export default function MyVoucher() {
                 setMyVouchers(Array.isArray(res.data) ? res.data : []);
             })
             .catch((err) => console.log(err));
-    }, []);
+    }, [language]);
 
     const openDetail = async (item) => {
         const voucher = item.voucher || item;
@@ -34,20 +36,26 @@ export default function MyVoucher() {
         if (!value) return "0₫";
         const number = Number(value);
 
-        if (number >= 1000000) return `${number / 1000000}tr₫`;
+        if (number >= 1000000) return `${number / 1000000}${language === 'en' ? 'm' : 'tr'}₫`;
         if (number >= 1000) return `${number / 1000}k₫`;
 
-        return `${number.toLocaleString("vi-VN")}₫`;
+        return `${number.toLocaleString(language === 'en' ? 'en-US' : 'vi-VN')}₫`;
     };
 
     const getTitle = (voucher) => {
         if (voucher.discount_type === "percent") {
-            return `Giảm ${Number(voucher.discount_value)}%
-           Giảm tối đa ${formatMoney(voucher.max_discount_value)}`;
+            const max = Number(voucher.max_discount_value || 0);
+            return max > 0
+                ? tr(
+                    `Giảm ${Number(voucher.discount_value)}% · Tối đa ${formatMoney(max)}`,
+                    `${Number(voucher.discount_value)}% off · Up to ${formatMoney(max)}`
+                )
+                : tr(`Giảm ${Number(voucher.discount_value)}%`, `${Number(voucher.discount_value)}% off`);
         }
 
-        return `Giảm ${formatMoney(voucher.discount_value)}`;
+        return tr(`Giảm ${formatMoney(voucher.discount_value)}`, `${formatMoney(voucher.discount_value)} off`);
     };
+
     return (
         <>
             <div className="my-voucher-list">
@@ -65,11 +73,11 @@ export default function MyVoucher() {
                                 <div className="voucher-quantity">x {voucher.quantity}</div>
 
                                 <h3>{getTitle(voucher)}</h3>
-                                <p>Đơn Tối Thiểu {formatMoney(voucher.min_order_value)}</p>
+                                <p>{tr('Đơn tối thiểu', 'Minimum order')} {formatMoney(voucher.min_order_value)}</p>
 
                                 <div className="voucher-footer">
                                     <button onClick={() => openDetail(item)}>
-                                        Điều kiện
+                                        {tr('Điều kiện', 'Conditions')}
                                     </button>
                                 </div>
                             </div>
@@ -78,7 +86,7 @@ export default function MyVoucher() {
                                 className="use-voucher-btn"
                                 onClick={() => navigate(`/voucher/${voucher.id}/products`)}
                             >
-                                Dùng Ngay
+                                {tr('Dùng ngay', 'Use now')}
                             </button>
                         </div>
                     );

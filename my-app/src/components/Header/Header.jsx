@@ -13,7 +13,8 @@ import {
 } from "../../services/cartEvents";
 
 import { fetchCart } from "../../services/cartService";
-import { API_URL } from "../../config/apiConfig";
+import { API_URL } from '../../config/environment';
+
 const normalizeLanguage = (value) => (
     String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
 );
@@ -106,7 +107,7 @@ const getLocalizedField = (item, field, language) => {
 
 function Header() {
     const [menu, setMenu] = useState([]);
-    const { t, language } = useTranslation();
+    const { t, language, tr } = useTranslation();
     const currentLanguage = resolveCurrentLanguage(language, t);
     const [openAccount, setOpenAccount] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -437,7 +438,7 @@ function Header() {
                         type="button"
                         className={`hamburger-btn ${mobileOpen ? 'open' : ''}`}
                         onClick={() => setMobileOpen(true)}
-                        aria-label="Mở menu"
+                        aria-label={tr('Mở menu', 'Open menu')}
                     >
                         <span className="bar" />
                         <span className="bar" />
@@ -605,14 +606,14 @@ function Header() {
                                         to="/profile"
                                         className="account-menu-item"
                                     >
-                                        Thông tin tài khoản
+                                        {tr('Thông tin tài khoản', 'Account information')}
                                     </Link>
 
                                     <button
                                         className="account-menu-item logout"
                                         onClick={handleLogout}
                                     >
-                                        Đăng xuất
+                                        {tr('Đăng xuất', 'Logout')}
                                     </button>
                                 </div>
                             )}
@@ -648,7 +649,7 @@ function Header() {
                     <button
                         className="mobile-nav-close"
                         onClick={() => setMobileOpen(false)}
-                        aria-label="Đóng menu"
+                        aria-label={tr('Đóng menu', 'Close menu')}
                     >
                         ✕
                     </button>
@@ -681,7 +682,7 @@ function Header() {
                                 {category.children?.length > 0 && (
                                     <button
                                         type="button"
-                                        aria-label={`Mở danh mục ${getLocalizedField(category, 'name', currentLanguage)}`}
+                                        aria-label={tr(`Mở danh mục ${getLocalizedField(category, 'name', currentLanguage)}`, `Open category ${getLocalizedField(category, 'name', currentLanguage)}`)}
                                         onClick={(e) => {
                                             e.preventDefault();
                                             e.stopPropagation();

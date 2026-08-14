@@ -1,4 +1,5 @@
-import { API_URL } from "../config/apiConfig";
+import { API_URL } from '../config/environment';
+import { getCurrentLanguage, runtimeTr } from '../i18n/runtime';
 
 const readErrorMessage = async (response) => {
     let payload = null;
@@ -16,7 +17,7 @@ const readErrorMessage = async (response) => {
     return (
         validationMessage ||
         payload?.message ||
-        'Không thể đăng ký nhận ưu đãi. Vui lòng thử lại.'
+        runtimeTr('Không thể đăng ký nhận ưu đãi. Vui lòng thử lại.', 'Unable to subscribe. Please try again.')
     );
 };
 
@@ -29,6 +30,7 @@ export const subscribeNewsletter = async ({
         headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
+            'Accept-Language': locale || getCurrentLanguage(),
         },
         body: JSON.stringify({
             email,

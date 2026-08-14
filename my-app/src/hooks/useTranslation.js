@@ -1,6 +1,7 @@
 // src/hooks/useTranslation.js
 // Hook tiện ích để lấy text theo ngôn ngữ hiện tại
 
+import { useCallback } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 
 // ============================================================
@@ -65,7 +66,7 @@ const translations = {
             company: 'CÔNG TY TNHH THƯƠNG MẠI ELLY BEAUTY',
             company_desc: 'Mang đến vẻ đẹp dịu thuần qua các sản phẩm mỹ phẩm chất lượng. Chăm sóc và bảo vệ làn da Việt theo cách riêng.',
             company_cert: 'Giấy chứng nhận đăng ký doanh nghiệp số 0333628823 do Sở Kế hoạch và Đầu tư TP. Hồ Chí Minh, cấp ngày 29/01/2025.',
-            address: 'Trụ sở chính: 1168 Lê Văn Lương, Nhà Bè, TP. Hồ Chí Minh',
+            address: 'Trụ sở chính: 346 Bến Vân Đồn, Quận 4, TP. Hồ Chí Minh',
             hotline: 'Hotline:',
             about_us: 'Về chúng tôi',
             intro: 'Giới thiệu',
@@ -222,7 +223,15 @@ const translations = {
 export function useTranslation() {
     const { language } = useLanguage();
     const t = translations[language] || translations['vi'];
-    return { t, language };
+
+    // Dùng cho các màn hình có nhiều câu riêng, tránh phải tạo hàng trăm key
+    // chỉ để đổi một chuỗi tĩnh: tr('Tiếng Việt', 'English').
+    const tr = useCallback(
+        (viText, enText) => (language === 'en' ? enText : viText),
+        [language]
+    );
+
+    return { t, language, tr };
 }
 
 export default useTranslation;

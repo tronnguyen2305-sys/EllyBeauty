@@ -1,19 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_URL } from '../config/apiConfig';
+import { API_URL as API_BASE_URL } from '../config/environment';
+import { useTranslation } from '../hooks/useTranslation';
 
 function SocialAuth() {
   const navigate = useNavigate();
-  const hasRun = useRef(false);
-  const [message, setMessage] = useState('Đang hoàn tất đăng nhập...');
+  const { tr, language } = useTranslation();
+  const [message, setMessage] = useState(() => tr('Đang hoàn tất đăng nhập...', 'Completing login...'));
 
   useEffect(() => {
-    if (hasRun.current) return;
-    hasRun.current = true;
+    let active = true;
+    let timedOut = false;
 
-    let cancelled = false;
+    const controller = new AbortController();
 
     const params = new URLSearchParams(window.location.search);
+
     const token =
       params.get('token') ||
       params.get('access_token') ||
@@ -22,8 +24,10 @@ function SocialAuth() {
     const oauthError = params.get('oauth_error') || '';
 
     const redirectToLogin = (errorMessage) => {
+      if (!active) return;
+
       const messageText =
-        errorMessage || 'Đăng nhập bên thứ ba thất bại.';
+        errorMessage || tr('Đăng nhập bên thứ ba thất bại.', 'Third-party login failed.');
 
       navigate(
         `/login?oauth_error=${encodeURIComponent(messageText)}`,
@@ -34,27 +38,43 @@ function SocialAuth() {
     if (oauthError) {
       setMessage(oauthError);
       redirectToLogin(oauthError);
-      return undefined;
+
+      return () => {
+        active = false;
+        controller.abort();
+      };
     }
 
     if (!token) {
-      const errorMessage = 'Không nhận được token đăng nhập.';
+      const errorMessage = tr('Không nhận được token đăng nhập.', 'No login token was received.');
+
       setMessage(errorMessage);
       redirectToLogin(errorMessage);
-      return undefined;
+
+      return () => {
+        active = false;
+        controller.abort();
+      };
     }
+
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 15000);
 
     const finishOAuthLogin = async () => {
       try {
         localStorage.setItem('token', token);
         localStorage.setItem('api_token', token);
 
-        const response = await fetch(`${API_URL}/auth/me`, {
+        const response = await fetch(`${API_BASE_URL}/auth/me`, {
           method: 'GET',
           headers: {
             Accept: 'application/json',
+            'Accept-Language': language,
             Authorization: `Bearer ${token}`,
           },
+          signal: controller.signal,
         });
 
         const payload = await response.json().catch(() => null);
@@ -62,7 +82,7 @@ function SocialAuth() {
         if (!response.ok) {
           throw new Error(
             payload?.message ||
-              `Không lấy được thông tin tài khoản (${response.status}).`
+              tr(`Không lấy được thông tin tài khoản (${response.status}).`, `Unable to load account information (${response.status}).`)
           );
         }
 
@@ -73,15 +93,15 @@ function SocialAuth() {
           null;
 
         if (!user || typeof user !== 'object') {
-          throw new Error('API không trả dữ liệu người dùng.');
+          throw new Error(tr('API không trả dữ liệu người dùng.', 'The API did not return user data.'));
         }
 
-        if (cancelled) return;
+        if (!active) return;
 
         localStorage.setItem('user', JSON.stringify(user));
         window.dispatchEvent(new Event('authChanged'));
 
-        setMessage('Đăng nhập thành công!');
+        setMessage(tr('Đăng nhập thành công!', 'Login successful!'));
 
         const roleId = Number(
           user?.role_id ||
@@ -98,29 +118,37 @@ function SocialAuth() {
           { replace: true }
         );
       } catch (error) {
+        // React StrictMode có thể hủy request lần chạy thử đầu tiên.
+        // Không xử lý lỗi hoặc xóa token nếu effect đó đã bị cleanup.
+        if (!active) return;
+
         console.error('SOCIAL AUTH ERROR:', error);
 
         localStorage.removeItem('token');
         localStorage.removeItem('api_token');
         localStorage.removeItem('user');
 
-        if (cancelled) return;
-
         const errorMessage =
-          error?.message ||
-          'Đăng nhập bên thứ ba thất bại.';
+          error?.name === 'AbortError' && timedOut
+            ? tr('Backend phản hồi quá lâu. Hãy kiểm tra Laravel đang chạy ở cổng 8000.', 'The backend took too long to respond. Please check that Laravel is running on port 8000.')
+            : error?.message ||
+              tr('Đăng nhập bên thứ ba thất bại.', 'Third-party login failed.');
 
         setMessage(errorMessage);
         redirectToLogin(errorMessage);
+      } finally {
+        window.clearTimeout(timeoutId);
       }
     };
 
     finishOAuthLogin();
 
     return () => {
-      cancelled = true;
+      active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
-  }, [navigate]);
+  }, [navigate, language]);
 
   return (
     <main
@@ -134,7 +162,7 @@ function SocialAuth() {
     >
       <section>
         <h2>{message}</h2>
-        <p>Vui lòng không đóng trang này.</p>
+        <p>{tr('Vui lòng không đóng trang này.', 'Please do not close this page.')}</p>
       </section>
     </main>
   );

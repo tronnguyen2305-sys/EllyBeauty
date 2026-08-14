@@ -1,9 +1,8 @@
 import axios from 'axios';
+import { API_URL } from '../config/environment';
 
 const api = axios.create({
-  baseURL:
-    import.meta.env.VITE_API_URL ||
-    'https://ellybeauty-api.onrender.com/api',
+  baseURL: API_URL,
 
   headers: {
     'Content-Type': 'application/json',

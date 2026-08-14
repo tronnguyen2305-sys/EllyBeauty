@@ -7,8 +7,10 @@ import {
 } from '../../services/authApi';
 import '../Login/Login.css';
 import './ResetPassword.css';
+import { useTranslation } from '../../hooks/useTranslation';
 
 export default function ResetPassword() {
+    const { tr, language } = useTranslation();
     const [searchParams] = useSearchParams();
 
     const token = useMemo(
@@ -40,7 +42,7 @@ export default function ResetPassword() {
             if (!token || !email) {
                 if (active) {
                     setLinkValid(false);
-                    setMessage('Liên kết đặt lại mật khẩu không đầy đủ.');
+                    setMessage(tr('Liên kết đặt lại mật khẩu không đầy đủ.', 'The password reset link is incomplete.'));
                     setChecking(false);
                 }
                 return;
@@ -57,7 +59,7 @@ export default function ResetPassword() {
                     setLinkValid(false);
                     setMessage(
                         error.message ||
-                        'Liên kết không hợp lệ hoặc đã hết hạn.'
+                        tr('Liên kết không hợp lệ hoặc đã hết hạn.', 'The link is invalid or has expired.')
                     );
                 }
             } finally {
@@ -72,7 +74,7 @@ export default function ResetPassword() {
         return () => {
             active = false;
         };
-    }, [token, email]);
+    }, [token, email, language]);
 
     const handleChange = (event) => {
         const { name, value } = event.target;
@@ -89,13 +91,13 @@ export default function ResetPassword() {
 
         // Kiểm tra rỗng ngay tại Boundary; backend vẫn kiểm tra lại.
         if (!form.newPassword.trim() || !form.confirmPassword.trim()) {
-            setMessage('Vui lòng điền đầy đủ thông tin.');
+            setMessage(tr('Vui lòng điền đầy đủ thông tin.', 'Please complete all fields.'));
             return;
         }
 
         // Kiểm tra xác nhận ngay tại Boundary; backend vẫn kiểm tra lại.
         if (form.newPassword !== form.confirmPassword) {
-            setMessage('Mật khẩu xác nhận không khớp.');
+            setMessage(tr('Mật khẩu xác nhận không khớp.', 'Password confirmation does not match.'));
             return;
         }
 
@@ -113,11 +115,11 @@ export default function ResetPassword() {
             setSuccess(true);
             setLinkValid(false);
             setMessage(
-                result?.message || 'Đặt lại mật khẩu thành công.'
+                result?.message || tr('Đặt lại mật khẩu thành công.', 'Password reset successfully.')
             );
         } catch (error) {
             setMessage(
-                error.message || 'Không thể đặt lại mật khẩu.'
+                error.message || tr('Không thể đặt lại mật khẩu.', 'Unable to reset password.')
             );
         } finally {
             setSubmitting(false);
@@ -133,17 +135,17 @@ export default function ResetPassword() {
                     </div>
                 </Link>
 
-                <h1 className="auth-title">Đặt lại mật khẩu</h1>
+                <h1 className="auth-title">{tr('Đặt lại mật khẩu', 'Reset password')}</h1>
 
                 {!checking && linkValid && (
                     <p className="auth-subtitle">
-                        Tài khoản: <strong>{email}</strong>
+                        {tr('Tài khoản', 'Account')}: <strong>{email}</strong>
                     </p>
                 )}
 
                 {checking && (
                     <div className="reset-status reset-status--info">
-                        Đang kiểm tra liên kết...
+                        {tr('Đang kiểm tra liên kết...', 'Checking link...')}
                     </div>
                 )}
 
@@ -167,7 +169,7 @@ export default function ResetPassword() {
                             name="newPassword"
                             value={form.newPassword}
                             onChange={handleChange}
-                            placeholder="Mật khẩu mới"
+                            placeholder={tr('Mật khẩu mới', 'New password')}
                             autoComplete="new-password"
                         />
 
@@ -177,13 +179,12 @@ export default function ResetPassword() {
                             name="confirmPassword"
                             value={form.confirmPassword}
                             onChange={handleChange}
-                            placeholder="Xác nhận mật khẩu mới"
+                            placeholder={tr('Xác nhận mật khẩu mới', 'Confirm new password')}
                             autoComplete="new-password"
                         />
 
                         <div className="password-rule">
-                            Ít nhất 8 ký tự, có chữ hoa, chữ thường,
-                            số và ký tự đặc biệt.
+                            {tr('Ít nhất 8 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt.', 'At least 8 characters including uppercase, lowercase, a number, and a special character.')}
                         </div>
 
                         <button
@@ -192,15 +193,15 @@ export default function ResetPassword() {
                             disabled={submitting}
                         >
                             {submitting
-                                ? 'Đang cập nhật...'
-                                : 'Đặt lại mật khẩu'}
+                                ? tr('Đang cập nhật...', 'Updating...')
+                                : tr('Đặt lại mật khẩu', 'Reset password')}
                         </button>
                     </form>
                 )}
 
                 {!checking && (!linkValid || success) && (
                     <Link className="reset-login-link" to="/login">
-                        Quay lại đăng nhập
+                        {tr('Quay lại đăng nhập', 'Back to login')}
                     </Link>
                 )}
             </div>

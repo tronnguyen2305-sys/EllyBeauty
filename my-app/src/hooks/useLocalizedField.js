@@ -1,27 +1,65 @@
-// src/hooks/useLocalizedField.js
-// Hook để lấy field đúng ngôn ngữ từ object có name/name_en, description/description_en
-
+import { useCallback } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 
+export const normalizeLanguage = (value) => (
+    String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
+);
+
 /**
- * Trả về hàm getField(item, field) để lấy đúng ngôn ngữ
- *
- * Ví dụ: item = { name: 'Son môi', name_en: 'Lipstick' }
- * - language='vi' → getField(item, 'name') = 'Son môi'
- * - language='en' → getField(item, 'name') = 'Lipstick'
+ * Lấy field đúng ngôn ngữ từ dữ liệu API.
+ * Hỗ trợ các kiểu phổ biến:
+ * - name / name_en
+ * - name_vi / name_en
+ * - nameVi / nameEn
+ * - translations.vi.name / translations.en.name
  */
+export function getLocalizedValue(item, field, language = 'vi') {
+    if (!item) return '';
+
+    const currentLanguage = normalizeLanguage(language);
+    const nestedValue = item?.translations?.[currentLanguage]?.[field];
+
+    if (nestedValue !== null && nestedValue !== undefined && String(nestedValue).trim()) {
+        return String(nestedValue).trim();
+    }
+
+    const candidates = currentLanguage === 'en'
+        ? [
+            `${field}_en`,
+            `${field}En`,
+            field,
+            `original_${field}`,
+            `${field}_original`,
+            `${field}_vi`,
+            `${field}Vi`,
+        ]
+        : [
+            `${field}_vi`,
+            `${field}Vi`,
+            `original_${field}`,
+            `${field}_original`,
+            field,
+            `${field}_en`,
+            `${field}En`,
+        ];
+
+    for (const key of candidates) {
+        const value = item?.[key];
+        if (value !== null && value !== undefined && String(value).trim()) {
+            return String(value).trim();
+        }
+    }
+
+    return '';
+}
+
 export function useLocalizedField() {
     const { language } = useLanguage();
 
-    const getField = (item, field) => {
-        if (!item) return '';
-        if (language === 'en') {
-            // Thử lấy field_en trước, fallback về field gốc
-            const enValue = item[`${field}_en`];
-            if (enValue && enValue.trim() !== '') return enValue;
-        }
-        return item[field] || '';
-    };
+    const getField = useCallback(
+        (item, field) => getLocalizedValue(item, field, language),
+        [language]
+    );
 
     return { getField, language };
 }

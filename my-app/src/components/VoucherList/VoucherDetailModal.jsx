@@ -1,40 +1,48 @@
 import { useEffect } from 'react';
 import './VoucherDetailModal.css';
-
-const formatMoney = (value) =>
-    `${Number(value || 0).toLocaleString('vi-VN')}đ`;
-
-const formatDate = (value) => {
-    if (!value) return 'Không giới hạn';
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return String(value);
-    }
-
-    return date.toLocaleDateString('vi-VN');
-};
-
-const getVoucherTitle = (voucher) => {
-    if (!voucher) return '';
-
-    if (voucher.is_free_shipping) {
-        return 'Miễn phí vận chuyển';
-    }
-
-    if (voucher.discount_type === 'percent') {
-        return `Giảm ${Number(voucher.discount_value || 0)}%`;
-    }
-
-    return `Giảm ${formatMoney(voucher.discount_value)}`;
-};
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
 
 export default function VoucherDetailModal({
     voucher,
     onClose,
     onUseNow,
 }) {
+    const { language, tr } = useTranslation();
+    const { getField } = useLocalizedField();
+
+    const formatMoney = (value) =>
+        `${Number(value || 0).toLocaleString(language === 'en' ? 'en-US' : 'vi-VN')}đ`;
+
+    const formatDate = (value) => {
+        if (!value) return tr('Không giới hạn', 'No limit');
+
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+
+        return date.toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN');
+    };
+
+    const getVoucherTitle = (item) => {
+        if (!item) return '';
+
+        if (item.is_free_shipping) {
+            return tr('Miễn phí vận chuyển', 'Free shipping');
+        }
+
+        if (item.discount_type === 'percent') {
+            return tr(
+                `Giảm ${Number(item.discount_value || 0)}%`,
+                `${Number(item.discount_value || 0)}% off`
+            );
+        }
+
+        return tr(
+            `Giảm ${formatMoney(item.discount_value)}`,
+            `${formatMoney(item.discount_value)} off`
+        );
+    };
+
     useEffect(() => {
         if (!voucher) return undefined;
 
@@ -59,6 +67,8 @@ export default function VoucherDetailModal({
     const maxDiscount = Number(voucher.max_discount_value || 0);
     const minOrder = Number(voucher.min_order_value || 0);
     const remaining = voucher.remaining_quantity;
+    const localizedDescription = getField(voucher, 'description');
+    const localizedScope = getField(voucher, 'applicable_scope') || voucher.applicable_scope;
 
     return (
         <div
@@ -80,7 +90,7 @@ export default function VoucherDetailModal({
                     type="button"
                     className="elly-voucher-modal-close"
                     onClick={onClose}
-                    aria-label="Đóng chi tiết voucher"
+                    aria-label={tr('Đóng chi tiết voucher', 'Close voucher details')}
                 >
                     ×
                 </button>
@@ -96,31 +106,34 @@ export default function VoucherDetailModal({
                     </h2>
 
                     <p className="elly-voucher-modal-description">
-                        {voucher.description || 'Mã ưu đãi dành cho khách hàng Elly Beauty.'}
+                        {localizedDescription || tr(
+                            'Mã ưu đãi dành cho khách hàng Elly Beauty.',
+                            'A special offer for Elly Beauty customers.'
+                        )}
                     </p>
 
                     <dl className="elly-voucher-detail-grid">
                         <div>
-                            <dt>Mã voucher</dt>
+                            <dt>{tr('Mã voucher', 'Voucher code')}</dt>
                             <dd>{voucher.code}</dd>
                         </div>
 
                         <div>
-                            <dt>Đơn tối thiểu</dt>
+                            <dt>{tr('Đơn tối thiểu', 'Minimum order')}</dt>
                             <dd>{formatMoney(minOrder)}</dd>
                         </div>
 
                         <div>
-                            <dt>Giảm tối đa</dt>
+                            <dt>{tr('Giảm tối đa', 'Maximum discount')}</dt>
                             <dd>
                                 {maxDiscount > 0
                                     ? formatMoney(maxDiscount)
-                                    : 'Không giới hạn'}
+                                    : tr('Không giới hạn', 'No limit')}
                             </dd>
                         </div>
 
                         <div>
-                            <dt>Thời gian áp dụng</dt>
+                            <dt>{tr('Thời gian áp dụng', 'Valid period')}</dt>
                             <dd>
                                 {formatDate(voucher.start_date)} - {' '}
                                 {formatDate(voucher.expired_at)}
@@ -128,21 +141,27 @@ export default function VoucherDetailModal({
                         </div>
 
                         <div>
-                            <dt>Sản phẩm áp dụng</dt>
+                            <dt>{tr('Sản phẩm áp dụng', 'Applicable products')}</dt>
                             <dd>
-                                {voucher.applicable_scope
+                                {localizedScope
                                     || (Number(voucher.products_count || 0) > 0
-                                        ? `Áp dụng cho ${voucher.products_count} sản phẩm được chọn.`
-                                        : 'Áp dụng cho tất cả sản phẩm đủ điều kiện.')}
+                                        ? tr(
+                                            `Áp dụng cho ${voucher.products_count} sản phẩm được chọn.`,
+                                            `Applies to ${voucher.products_count} selected products.`
+                                        )
+                                        : tr(
+                                            'Áp dụng cho tất cả sản phẩm đủ điều kiện.',
+                                            'Applies to all eligible products.'
+                                        ))}
                             </dd>
                         </div>
 
                         <div>
-                            <dt>Số lượt còn lại</dt>
+                            <dt>{tr('Số lượt còn lại', 'Remaining uses')}</dt>
                             <dd>
                                 {remaining === null || remaining === undefined
-                                    ? 'Không giới hạn'
-                                    : Number(remaining).toLocaleString('vi-VN')}
+                                    ? tr('Không giới hạn', 'No limit')
+                                    : Number(remaining).toLocaleString(language === 'en' ? 'en-US' : 'vi-VN')}
                             </dd>
                         </div>
                     </dl>
@@ -154,7 +173,7 @@ export default function VoucherDetailModal({
                         className="elly-voucher-modal-secondary"
                         onClick={onClose}
                     >
-                        Đóng
+                        {tr('Đóng', 'Close')}
                     </button>
 
                     <button
@@ -162,7 +181,7 @@ export default function VoucherDetailModal({
                         className="elly-voucher-modal-primary"
                         onClick={() => onUseNow?.(voucher)}
                     >
-                        Dùng ngay
+                        {tr('Dùng ngay', 'Use now')}
                     </button>
                 </div>
             </section>

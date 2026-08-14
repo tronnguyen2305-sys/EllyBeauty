@@ -2,6 +2,9 @@ import './admin-shared.css';
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import Icon from './icons';
+import LanguageSwitcher from '../components/LanguageSwitcher';
+import { useTranslation } from '../hooks/useTranslation';
+import AdminAutoTranslate from './AdminAutoTranslate';
 
 /* ---------------------------------------------------------
    MENU — chỉnh sửa tại đây khi thêm/bớt trang admin
@@ -34,6 +37,28 @@ const PAGE_TITLES = {
     '/admin/coupons': 'Quản lý mã giảm giá',
 };
 
+const ADMIN_LABELS_EN = {
+    dashboard: 'Dashboard',
+    accounts: 'Account Management',
+    orders: 'Order Management',
+    products: 'Product Management',
+    categories: 'Category Management',
+    brands: 'Brand Management',
+    promotions: 'Promotion Management',
+    coupons: 'Voucher Management',
+};
+
+const PAGE_TITLES_EN = {
+    '/admin': 'Dashboard',
+    '/admin/accounts': 'Account Management',
+    '/admin/orders': 'Order Management',
+    '/admin/products': 'Product Management',
+    '/admin/categories': 'Category Management',
+    '/admin/brands': 'Brand Management',
+    '/admin/promotions': 'Promotion Management',
+    '/admin/coupons': 'Voucher Management',
+};
+
 function NavItem({ item, active, onClick }) {
     return (
         <Link
@@ -54,12 +79,32 @@ function isActivePath(pathname, to) {
 
 export default function AdminLayout() {
     const location = useLocation();
+    const { language, tr } = useTranslation();
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    const title = PAGE_TITLES[location.pathname] || 'Quản trị';
+    const title = language === 'en'
+        ? (PAGE_TITLES_EN[location.pathname] || 'Administration')
+        : (PAGE_TITLES[location.pathname] || 'Quản trị');
+
+    const localizeItems = (items) => items.map((item) => ({
+        ...item,
+        label: language === 'en' ? (ADMIN_LABELS_EN[item.key] || item.label) : item.label,
+    }));
 
     useEffect(() => {
         setSidebarOpen(false);
     }, [location.pathname]);
+
+    // Khóa cuộn của trang khi đang ở khu vực Admin.
+    // Thanh cuộn sẽ thuộc riêng phần .ap-main, vì vậy sidebar và topbar luôn đứng yên.
+    useEffect(() => {
+        document.documentElement.classList.add('ap-admin-page');
+        document.body.classList.add('ap-admin-page');
+
+        return () => {
+            document.documentElement.classList.remove('ap-admin-page');
+            document.body.classList.remove('ap-admin-page');
+        };
+    }, []);
 
     useEffect(() => {
         document.body.classList.toggle('ap-menu-lock', sidebarOpen);
@@ -91,11 +136,12 @@ export default function AdminLayout() {
 
     return (
         <div className={`ap-layout ${sidebarOpen ? 'ap-sidebar-open' : ''}`}>
+            <AdminAutoTranslate />
             <button
                 type="button"
                 className={`ap-sidebar-overlay ${sidebarOpen ? 'open' : ''}`}
                 onClick={closeSidebar}
-                aria-label="Đóng menu quản trị"
+                aria-label={tr('Đóng menu quản trị', 'Close admin menu')}
                 tabIndex={sidebarOpen ? 0 : -1}
             />
 
@@ -103,7 +149,7 @@ export default function AdminLayout() {
             <aside
                 id="admin-navigation"
                 className={`ap-sidebar ${sidebarOpen ? 'open' : ''}`}
-                aria-label="Menu quản trị"
+                aria-label={tr('Menu quản trị', 'Admin menu')}
             >
                 <div className="ap-sidebar-head">
                     <div className="ap-logo">ELLY BEAUTY</div>
@@ -111,15 +157,15 @@ export default function AdminLayout() {
                         type="button"
                         className="ap-sidebar-close"
                         onClick={closeSidebar}
-                        aria-label="Đóng menu quản trị"
+                        aria-label={tr('Đóng menu quản trị', 'Close admin menu')}
                     >
                         <span aria-hidden="true">×</span>
                     </button>
                 </div>
 
                 <div className="ap-nav-group">
-                    <div className="ap-nav-title">Chính</div>
-                    {NAV_MAIN.map((item) => (
+                    <div className="ap-nav-title">{tr('Chính', 'Main')}</div>
+                    {localizeItems(NAV_MAIN).map((item) => (
                         <NavItem
                             key={item.key}
                             item={item}
@@ -130,8 +176,8 @@ export default function AdminLayout() {
                 </div>
 
                 <div className="ap-nav-group">
-                    <div className="ap-nav-title">Quản lý hệ thống</div>
-                    {NAV_SYSTEM.map((item) => (
+                    <div className="ap-nav-title">{tr('Quản lý hệ thống', 'System Management')}</div>
+                    {localizeItems(NAV_SYSTEM).map((item) => (
                         <NavItem
                             key={item.key}
                             item={item}
@@ -143,7 +189,7 @@ export default function AdminLayout() {
 
                 <div className="ap-nav-group">
                     <div className="ap-nav-title">Marketing</div>
-                    {NAV_MARKETING.map((item) => (
+                    {localizeItems(NAV_MARKETING).map((item) => (
                         <NavItem
                             key={item.key}
                             item={item}
@@ -155,7 +201,7 @@ export default function AdminLayout() {
 
                 <button className="ap-logout" type="button" onClick={handleLogout}>
                     <Icon name="logout" size={18} />
-                    <span>Đăng xuất</span>
+                    <span>{tr('Đăng xuất', 'Logout')}</span>
                 </button>
             </aside>
 
@@ -167,7 +213,7 @@ export default function AdminLayout() {
                             type="button"
                             className={`ap-menu-toggle ${sidebarOpen ? 'open' : ''}`}
                             onClick={() => setSidebarOpen((current) => !current)}
-                            aria-label="Mở menu quản trị"
+                            aria-label={tr('Mở menu quản trị', 'Open admin menu')}
                             aria-controls="admin-navigation"
                             aria-expanded={sidebarOpen}
                         >
@@ -179,7 +225,10 @@ export default function AdminLayout() {
                     </div>
 
                     <div className="ap-topbar-right">
-                        <button className="ap-bell" type="button" aria-label="Thông báo">
+                        <div className="ap-language-switcher" aria-label={tr('Chọn ngôn ngữ', 'Choose language')}>
+                            <LanguageSwitcher />
+                        </div>
+                        <button className="ap-bell" type="button" aria-label={tr('Thông báo', 'Notifications')}>
                             <Icon name="bell" size={20} />
                             <span className="ap-bell-dot" />
                         </button>
@@ -187,7 +236,7 @@ export default function AdminLayout() {
                         <div className="ap-admin">
                             <div className="ap-admin-text">
                                 <div className="ap-admin-name">Admin Elly</div>
-                                <div className="ap-admin-role">Quản trị viên cấp cao</div>
+                                <div className="ap-admin-role">{tr('Quản trị viên cấp cao', 'Senior Administrator')}</div>
                             </div>
                             <div className="ap-admin-avatar">
                                 <img src="https://i.pravatar.cc/80?img=47" alt="Admin Elly" />
@@ -200,14 +249,6 @@ export default function AdminLayout() {
                     <Outlet />
                 </main>
 
-                <footer className="ap-footer">
-                    <span>© 2024 ELLY BEAUTY. Professional Dermatology &amp; Beauty Admin Panel.</span>
-                    <div className="ap-footer-links">
-                        <a href="#">Trợ giúp</a>
-                        <a href="#">Chính sách bảo mật</a>
-                        <span>Phiên bản v2.4.0</span>
-                    </div>
-                </footer>
             </div>
         </div>
     );

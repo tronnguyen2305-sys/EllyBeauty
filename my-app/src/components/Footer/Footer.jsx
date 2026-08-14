@@ -7,7 +7,7 @@ import { subscribeNewsletter } from '../../services/footerService';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function Footer() {
-    const { t, language } = useTranslation();
+    const { t, language, tr } = useTranslation();
     const f = t.footer;
 
     const [email, setEmail] = useState('');
@@ -98,8 +98,7 @@ function Footer() {
             setNewsletterState({
                 type: 'error',
                 message:
-                    f.newsletter_invalid ||
-                    'Vui lòng nhập email hợp lệ.',
+                    f.newsletter_invalid || tr('Vui lòng nhập email hợp lệ.', 'Please enter a valid email address.'),
             });
             return;
         }
@@ -116,10 +115,8 @@ function Footer() {
             setNewsletterState({
                 type: 'success',
                 message: result?.already_subscribed
-                    ? f.newsletter_already ||
-                      'Email này đã đăng ký trước đó.'
-                    : f.newsletter_success ||
-                      'Đăng ký nhận ưu đãi thành công.',
+                    ? f.newsletter_already || tr('Email này đã đăng ký trước đó.', 'This email is already subscribed.')
+                    : f.newsletter_success || tr('Đăng ký nhận ưu đãi thành công.', 'Subscription completed successfully.'),
             });
 
             setEmail('');
@@ -128,8 +125,7 @@ function Footer() {
                 type: 'error',
                 message:
                     error?.message ||
-                    f.newsletter_error ||
-                    'Không thể đăng ký. Vui lòng thử lại.',
+                    f.newsletter_error || tr('Không thể đăng ký. Vui lòng thử lại.', 'Unable to subscribe. Please try again.'),
             });
         } finally {
             setSubmitting(false);
@@ -153,7 +149,7 @@ function Footer() {
                             <h2>{f.newsletter_title}</h2>
                             <p>
                                 {f.newsletter_desc ||
-                                    'Nhận ngay cẩm nang chăm sóc da và thông báo khuyến mãi mới nhất từ Elly Beauty.'}
+                                    tr('Nhận ngay cẩm nang chăm sóc da và thông báo khuyến mãi mới nhất từ Elly Beauty.', 'Get skincare tips and the latest Elly Beauty promotion updates.')}
                             </p>
                         </div>
 
@@ -186,7 +182,7 @@ function Footer() {
                                     disabled={submitting}
                                 >
                                     {submitting
-                                        ? f.newsletter_loading || 'ĐANG GỬI...'
+                                        ? f.newsletter_loading || tr('ĐANG GỬI...', 'SENDING...')
                                         : f.newsletter_btn}
                                 </button>
                             </div>
@@ -209,7 +205,7 @@ function Footer() {
                         <h3>{f.company}</h3>
                         <p>
                             {f.company_desc ||
-                                'Mang đến vẻ đẹp dịu thuần qua các sản phẩm mỹ phẩm chất lượng. Chăm sóc và bảo vệ làn da Việt theo cách riêng.'}
+                                tr('Mang đến vẻ đẹp dịu thuần qua các sản phẩm mỹ phẩm chất lượng. Chăm sóc và bảo vệ làn da Việt theo cách riêng.', 'Bringing gentle beauty through quality cosmetics and dedicated skincare.')}
                         </p>
                         <Link className="footer-column-link" to="/about">
                             {language === 'en' ? 'Learn more about Elly Beauty' : 'Tìm hiểu thêm về Elly Beauty'}
@@ -266,9 +262,9 @@ function Footer() {
 
                     <nav
                         className="footer-col"
-                        aria-label={f.support || 'Hỗ trợ khách hàng'}
+                        aria-label={f.support || tr('Hỗ trợ khách hàng', 'Customer support')}
                     >
-                        <h3>{f.support || 'Hỗ trợ khách hàng'}</h3>
+                        <h3>{f.support || tr('Hỗ trợ khách hàng', 'Customer support')}</h3>
                         <ul className="footer-support-links">
                             <li>
                                 <Link to="/privacy-policy">
@@ -287,21 +283,21 @@ function Footer() {
                             </li>
                             <li>
                                 <Link to="/stores">
-                                    {f.stores || 'Hệ thống cửa hàng'}
+                                    {f.stores || tr('Hệ thống cửa hàng', 'Store locations')}
                                 </Link>
                             </li>
                         </ul>
                     </nav>
 
                     <section className="footer-col footer-payment-social">
-                        <h3>{f.payments || 'Thanh toán'}</h3>
+                        <h3>{f.payments || tr('Thanh toán', 'Payment')}</h3>
 
                         <div className="payment-list">
                             <Link
                                 to="/payment-policy#bank"
                                 className="payment-badge"
                             >
-                                {f.bank_qr || 'QR ngân hàng'}
+                                {f.bank_qr || tr('QR ngân hàng', 'Bank QR')}
                             </Link>
                             <Link
                                 to="/payment-policy#vnpay"
@@ -318,7 +314,7 @@ function Footer() {
                         </div>
 
                         <h3 className="footer-follow-title">
-                            {f.follow || 'Theo dõi chúng tôi'}
+                            {f.follow || tr('Theo dõi chúng tôi', 'Follow us')}
                         </h3>
 
                         <div className="socials">
@@ -340,7 +336,7 @@ function Footer() {
                                         type="button"
                                         className="social-button-unavailable"
                                         aria-label={social.label}
-                                        title={`${social.label} - đang cập nhật`}
+                                        title={tr(`${social.label} - đang cập nhật`, `${social.label} - coming soon`)}
                                         onClick={() =>
                                             handleUnavailableSocial(
                                                 social.label
@@ -363,7 +359,7 @@ function Footer() {
 
                 <div className="footer-bottom">
                     © {new Date().getFullYear()} Elly Beauty.{' '}
-                    {f.copyright || 'Đã đăng ký bản quyền.'}
+                    {f.copyright || tr('Đã đăng ký bản quyền.', 'All rights reserved.')}
                 </div>
             </footer>
 
@@ -374,7 +370,7 @@ function Footer() {
                     rel="noreferrer"
                     className="float-btn zalo-btn"
                     aria-label="Zalo"
-                    title="Liên hệ Zalo"
+                    title={tr('Liên hệ Zalo', 'Contact via Zalo')}
                 >
                     <img
                         src="https://upload.wikimedia.org/wikipedia/commons/9/91/Icon_of_Zalo.svg"

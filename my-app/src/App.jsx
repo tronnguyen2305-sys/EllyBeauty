@@ -68,6 +68,7 @@ function App() {
 
                 <Route path="/voucher/:value/products" element={<ProductListPage type="voucher" />} />
                 <Route path="/promotions/:value/products" element={<ProductListPage type="promotion" />} />
+                <Route path="/products" element={<Navigate to="/products/all" replace />} />
                 <Route path="/products/all" element={<ProductListPage type="all" />} />
                 <Route path="/products/flashsale" element={<ProductListPage type="flashsale" />} />
                 <Route path="/products/category/:value" element={<ProductListPage type="category" />} />

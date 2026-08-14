@@ -1,7 +1,6 @@
 import axios from 'axios';
-import { API_URL } from '../config/apiConfig';
-
-const API_BASE_URL = API_URL;
+import { API_URL as API_BASE_URL } from '../config/environment';
+import { getCurrentLanguage, runtimeTr } from '../i18n/runtime';
 
 const acneAnalysisApi = axios.create({
     baseURL: API_BASE_URL,
@@ -49,7 +48,7 @@ export async function analyzeAcneImages(
 
         if (!file) {
             throw new Error(
-                `Thiếu ảnh vùng ${zoneCode}.`
+                runtimeTr(`Thiếu ảnh vùng ${zoneCode}.`, `Missing image for facial zone ${zoneCode}.`)
             );
         }
 
@@ -74,7 +73,7 @@ export async function analyzeAcneImages(
         String(imgsz)
     );
 
-    const headers = {};
+    const headers = { 'Accept-Language': getCurrentLanguage() };
 
     if (token) {
         headers.Authorization = (

@@ -1,7 +1,5 @@
-import { API_URL } from "../config/apiConfig";
+import { API_URL as API_BASE } from '../config/environment';
 
-const API_BASE = API_URL;
-export default API_BASE;
 export async function adminFetch(path, options = {}) {
     const token = localStorage.getItem('token');
     const isFormData = options.body instanceof FormData;

@@ -11,11 +11,9 @@ import { setStoredCartCount, clearStoredCartCount } from '../../services/cartEve
 import Header from '../../components/Header/Header';
 import Footer from '../../components/Footer/Footer';
 import './CheckoutPage.css';
-
-const IMAGE_BASE =
-  (import.meta.env.VITE_API_URL ||
-    'https://ellybeauty-api.onrender.com/api'
-  ).replace(/\/api\/?$/, '');
+import { BACKEND_URL as IMAGE_BASE } from '../../config/environment';
+import { useTranslation } from '../../hooks/useTranslation';
+import { useLocalizedField } from '../../hooks/useLocalizedField';
 
 function getImageUrl(image) {
   const value = String(image || '');
@@ -31,6 +29,10 @@ const fmt = (value) => Number(value || 0).toLocaleString('vi-VN') + 'đ';
 
 function CheckoutPage() {
   const navigate = useNavigate();
+  const { language, tr } = useTranslation();
+  const { getField } = useLocalizedField();
+  const locale = language === 'en' ? 'en-US' : 'vi-VN';
+  const fmt = (value) => Number(value || 0).toLocaleString(locale) + 'đ';
 
   const [cartItems, setCartItems] = useState([]);
   const [summary, setSummary] = useState({
@@ -103,7 +105,7 @@ function CheckoutPage() {
         const response = await getCheckoutCart();
 
         if (!response.success) {
-          setError(response.message || 'Không thể tải thông tin giỏ hàng.');
+          setError(response.message || tr('Không thể tải thông tin giỏ hàng.', 'Unable to load cart information.'));
           return;
         }
 
@@ -131,14 +133,14 @@ function CheckoutPage() {
           return;
         }
 
-        setError(requestError.response?.data?.message || 'Không thể tải thông tin giỏ hàng.');
+        setError(requestError.response?.data?.message || tr('Không thể tải thông tin giỏ hàng.', 'Unable to load cart information.'));
       } finally {
         setLoading(false);
       }
     };
 
     loadCheckoutCart();
-  }, [navigate]);
+  }, [navigate, language]);
 
   // Sau khi khách dừng nhập địa chỉ 800ms, gọi Laravel để kiểm tra tuyến đường.
   useEffect(() => {
@@ -168,7 +170,7 @@ function CheckoutPage() {
         if (!response.success) {
           setShippingQuote(null);
           setSummary((previous) => ({ ...previous, shipping: 0 }));
-          setShippingError(response.message || 'Không tính được phí vận chuyển.');
+          setShippingError(response.message || tr('Không tính được phí vận chuyển.', 'Unable to calculate shipping fee.'));
           return;
         }
 
@@ -185,7 +187,7 @@ function CheckoutPage() {
         setSummary((previous) => ({ ...previous, shipping: 0 }));
         setShippingError(
           requestError.response?.data?.message ||
-          'Không kiểm tra được vị trí. Hãy nhập đầy đủ số nhà, đường, phường/xã, quận/huyện và tỉnh/thành.'
+          tr('Không kiểm tra được vị trí. Hãy nhập đầy đủ số nhà, đường, phường/xã, quận/huyện và tỉnh/thành.', 'Unable to verify the address. Please enter the house number, street, ward, district, and province/city.')
         );
       } finally {
         if (!cancelled) setShippingLoading(false);
@@ -217,7 +219,7 @@ function CheckoutPage() {
     const code = voucherCode.trim().toUpperCase();
 
     if (!code) {
-      setVoucherMessage('Vui lòng nhập mã giảm giá.');
+      setVoucherMessage(tr('Vui lòng nhập mã giảm giá.', 'Please enter a voucher code.'));
       setVoucherOk(false);
       return;
     }
@@ -235,31 +237,31 @@ function CheckoutPage() {
 
         setSummary((previous) => ({ ...previous, discount }));
         setVoucherCode(code);
-        setVoucherMessage(response.data?.message || 'Áp dụng mã giảm giá thành công!');
+        setVoucherMessage(response.data?.message || tr('Áp dụng mã giảm giá thành công!', 'Voucher applied successfully!'));
         setVoucherOk(true);
       } else {
         setSummary((previous) => ({ ...previous, discount: 0 }));
-        setVoucherMessage(response.message || 'Mã giảm giá không hợp lệ.');
+        setVoucherMessage(response.message || tr('Mã giảm giá không hợp lệ.', 'Invalid voucher code.'));
         setVoucherOk(false);
       }
     } catch (requestError) {
       console.error('APPLY VOUCHER ERROR:', requestError);
       setSummary((previous) => ({ ...previous, discount: 0 }));
-      setVoucherMessage(requestError.response?.data?.message || 'Mã giảm giá không hợp lệ.');
+      setVoucherMessage(requestError.response?.data?.message || tr('Mã giảm giá không hợp lệ.', 'Invalid voucher code.'));
       setVoucherOk(false);
     }
   };
 
   const validate = () => {
-    if (!form.shipping_name.trim()) return 'Vui lòng nhập họ và tên.';
-    if (!form.shipping_phone.trim()) return 'Vui lòng nhập số điện thoại.';
-    if (!form.shipping_address.trim()) return 'Vui lòng nhập địa chỉ nhận hàng.';
-    if (shippingLoading) return 'Hệ thống đang tính phí vận chuyển, vui lòng chờ.';
+    if (!form.shipping_name.trim()) return tr('Vui lòng nhập họ và tên.', 'Please enter your full name.');
+    if (!form.shipping_phone.trim()) return tr('Vui lòng nhập số điện thoại.', 'Please enter your phone number.');
+    if (!form.shipping_address.trim()) return tr('Vui lòng nhập địa chỉ nhận hàng.', 'Please enter the delivery address.');
+    if (shippingLoading) return tr('Hệ thống đang tính phí vận chuyển, vui lòng chờ.', 'Shipping is being calculated. Please wait.');
     if (!shippingQuote) {
-      return shippingError || 'Vui lòng nhập địa chỉ đầy đủ để tính phí vận chuyển.';
+      return shippingError || tr('Vui lòng nhập địa chỉ đầy đủ để tính phí vận chuyển.', 'Please enter a complete address to calculate shipping.');
     }
-    if (!form.payment_method) return 'Vui lòng chọn phương thức thanh toán.';
-    if (cartItems.length === 0) return 'Giỏ hàng đang trống.';
+    if (!form.payment_method) return tr('Vui lòng chọn phương thức thanh toán.', 'Please select a payment method.');
+    if (cartItems.length === 0) return tr('Giỏ hàng đang trống.', 'Your cart is empty.');
 
     return '';
   };
@@ -296,7 +298,7 @@ function CheckoutPage() {
       const response = await placeOrder(payload);
 
       if (!response.success) {
-        setError(response.message || 'Đặt hàng thất bại. Vui lòng thử lại.');
+        setError(response.message || tr(tr('Đặt hàng thất bại. Vui lòng thử lại.', 'Order placement failed. Please try again.'), 'Order placement failed. Please try again.'));
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
@@ -322,7 +324,7 @@ function CheckoutPage() {
 
       if (paymentMethod === 'vnpay') {
         if (!paymentUrl) {
-          throw new Error('Backend chưa trả về URL thanh toán VNPAY.');
+          throw new Error(tr('Backend chưa trả về URL thanh toán VNPAY.', 'The backend did not return a VNPAY payment URL.'));
         }
 
         window.location.assign(paymentUrl);
@@ -352,7 +354,7 @@ function CheckoutPage() {
         requestError.response?.data?.message ||
         requestError.response?.data?.error ||
         requestError.message ||
-        'Đặt hàng thất bại. Vui lòng thử lại.'
+        tr('Đặt hàng thất bại. Vui lòng thử lại.', 'Order placement failed. Please try again.')
       );
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -368,7 +370,7 @@ function CheckoutPage() {
         <main className="checkout-page">
           <div className="checkout-loading">
             <div className="checkout-spinner" />
-            Đang tải trang thanh toán...
+            {tr('Đang tải trang thanh toán...', 'Loading checkout...')}
           </div>
         </main>
         <Footer />
@@ -389,21 +391,21 @@ function CheckoutPage() {
               style={{ cursor: 'pointer' }}
             >
               <span>✓</span>
-              <p>Giỏ hàng</p>
+              <p>{tr('Giỏ hàng', 'Cart')}</p>
             </div>
 
             <div className="checkout-step-line active" />
 
             <div className="checkout-step active">
               <span>2</span>
-              <p>Thanh toán</p>
+              <p>{tr('Thanh toán', 'Checkout')}</p>
             </div>
 
             <div className="checkout-step-line" />
 
             <div className="checkout-step">
               <span>3</span>
-              <p>Hoàn tất</p>
+              <p>{tr('Hoàn tất', 'Complete')}</p>
             </div>
           </div>
 
@@ -415,26 +417,26 @@ function CheckoutPage() {
                 <div className="checkout-card-heading">
                   <span className="checkout-heading-icon">🚚</span>
                   <div>
-                    <h2>Thông tin giao hàng</h2>
-                    <p>Phí giao hàng được tính từ địa chỉ cửa hàng đang hiển thị ở Footer.</p>
+                    <h2>{tr('Thông tin giao hàng', 'Shipping information')}</h2>
+                    <p>{tr('Phí giao hàng được tính từ địa chỉ cửa hàng đang hiển thị ở Footer.', 'Shipping is calculated from the store address shown in the footer.')}</p>
                   </div>
                 </div>
 
                 <div className="checkout-form">
                   <div className="checkout-field full">
-                    <label>Họ và tên</label>
+                    <label>{tr('Họ và tên', 'Full name')}</label>
                     <input
                       type="text"
                       name="shipping_name"
                       value={form.shipping_name}
                       onChange={handleChange}
-                      placeholder="Nhập đầy đủ họ tên"
+                      placeholder={tr('Nhập đầy đủ họ tên', 'Enter your full name')}
                     />
                   </div>
 
                   <div className="checkout-row">
                     <div className="checkout-field">
-                      <label>Số điện thoại</label>
+                      <label>{tr('Số điện thoại', 'Phone number')}</label>
                       <input
                         type="text"
                         name="shipping_phone"
@@ -446,7 +448,7 @@ function CheckoutPage() {
 
                     <div className="checkout-field">
                       <label>
-                        Email <span className="opt-label">(Không bắt buộc)</span>
+                        Email <span className="opt-label">({tr('Không bắt buộc', 'Optional')})</span>
                       </label>
                       <input
                         type="email"
@@ -459,19 +461,19 @@ function CheckoutPage() {
                   </div>
 
                   <div className="checkout-field full">
-                    <label>Địa chỉ chi tiết</label>
+                    <label>{tr('Địa chỉ chi tiết', 'Detailed address')}</label>
                     <input
                       type="text"
                       name="shipping_address"
                       value={form.shipping_address}
                       onChange={handleChange}
-                      placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành..."
+                      placeholder={tr('Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành...', 'House number, street, ward, district, province/city...')}
                     />
 
                     {shippingLoading && (
                       <div className="shipping-quote checking">
                         <span className="shipping-mini-spinner" />
-                        Đang kiểm tra tuyến đường và tính phí vận chuyển...
+                        {tr('Đang kiểm tra tuyến đường và tính phí vận chuyển...', 'Checking route and calculating shipping...')}
                       </div>
                     )}
 
@@ -481,28 +483,28 @@ function CheckoutPage() {
 
                     {!shippingLoading && shippingQuote && (
                       <div className="shipping-quote success">
-                        <strong>✓ Đã xác định vị trí giao hàng</strong>
+                        <strong>✓ {tr('Đã xác định vị trí giao hàng', 'Delivery location confirmed')}</strong>
                         <span>
-                          Từ: {shippingQuote.store_address}
+                          {tr('Từ', 'From')}: {shippingQuote.store_address}
                         </span>
                         <span>
-                          Khoảng cách: {Number(shippingQuote.distance_km || 0).toLocaleString('vi-VN')} km
+                          {tr('Khoảng cách', 'Distance')}: {Number(shippingQuote.distance_km || 0).toLocaleString(locale)} km
                           {' • '}
-                          Dự kiến: {shippingQuote.duration_minutes || 0} phút
+                          {tr('Dự kiến', 'Estimated')}: {shippingQuote.duration_minutes || 0} {tr('phút', 'minutes')}
                         </span>
-                        <span>Phí vận chuyển: {fmt(shippingQuote.shipping_fee)}</span>
+                        <span>{tr('Phí vận chuyển', 'Shipping')}: {fmt(shippingQuote.shipping_fee)}</span>
                       </div>
                     )}
                   </div>
 
                   <div className="checkout-field full">
-                    <label>Ghi chú đơn hàng</label>
+                    <label>{tr('Ghi chú đơn hàng', 'Order note')}</label>
                     <textarea
                       name="note"
                       rows={4}
                       value={form.note}
                       onChange={handleChange}
-                      placeholder="Ví dụ: Giao giờ hành chính, gọi điện trước khi đến..."
+                      placeholder={tr('Ví dụ: Giao giờ hành chính, gọi điện trước khi đến...', 'Example: Deliver during office hours, call before arrival...')}
                     />
                   </div>
                 </div>
@@ -511,7 +513,7 @@ function CheckoutPage() {
               <section className="checkout-card payment-card">
                 <h2>
                   <span className="checkout-title-icon">💳</span>
-                  Phương thức thanh toán
+                  {tr('Phương thức thanh toán', 'Payment method')}
                 </h2>
 
                 <div className="payment-list">
@@ -519,17 +521,17 @@ function CheckoutPage() {
                     {
                       val: 'cod',
                       icon: '📦',
-                      label: 'Thanh toán khi nhận hàng (COD)',
+                      label: tr('Thanh toán khi nhận hàng (COD)', 'Cash on delivery (COD)'),
                     },
                     {
                       val: 'bank',
                       icon: '🏦',
-                      label: 'Chuyển khoản ngân hàng bằng mã QR',
+                      label: tr('Chuyển khoản ngân hàng bằng mã QR', 'Bank transfer via QR code'),
                     },
                     {
                       val: 'vnpay',
                       icon: '💳',
-                      label: 'Thanh toán trực tuyến qua VNPAY',
+                      label: tr('Thanh toán trực tuyến qua VNPAY', 'Online payment via VNPAY'),
                     },
                   ].map((method) => (
                     <label
@@ -554,18 +556,18 @@ function CheckoutPage() {
 
             <aside className="checkout-right">
               <section className="order-summary">
-                <h2>Tóm tắt đơn hàng</h2>
+                <h2>{tr('Tóm tắt đơn hàng', 'Order summary')}</h2>
 
                 <div className="summary-products">
                   {cartItems.length === 0 ? (
-                    <p className="empty-summary">Giỏ hàng đang trống.</p>
+                    <p className="empty-summary">{tr('Giỏ hàng đang trống.', 'Your cart is empty.')}</p>
                   ) : (
                     cartItems.map((item) => (
                       <div className="summary-product" key={item.id}>
                         <div className="summary-img-wrap">
                           <img
                             src={getImageUrl(item.image)}
-                            alt={item.name}
+                            alt={getField(item, 'name') || item.name}
                             onError={(event) => {
                               event.currentTarget.src = 'https://via.placeholder.com/60x60?text=SP';
                             }}
@@ -574,8 +576,8 @@ function CheckoutPage() {
                         </div>
 
                         <div className="summary-product-info">
-                          <h3>{item.name}</h3>
-                          {item.size && <p>SL: {item.size}</p>}
+                          <h3>{getField(item, 'name') || item.name}</h3>
+                          {item.size && <p>{tr('SL', 'Qty')}: {item.size}</p>}
                         </div>
 
                         <strong>{fmt(item.subtotal)}</strong>
@@ -586,27 +588,27 @@ function CheckoutPage() {
 
                 <div className="summary-money">
                   <div>
-                    <span>Tạm tính</span>
+                    <span>{tr('Tạm tính', 'Subtotal')}</span>
                     <p>{fmt(summary.subtotal)}</p>
                   </div>
 
                   <div>
-                    <span>Phí vận chuyển</span>
+                    <span>{tr('Phí vận chuyển', 'Shipping')}</span>
                     <p className={summary.shipping === 0 ? 'free-ship' : ''}>
-                      {shippingQuote ? fmt(summary.shipping) : 'Chưa tính'}
+                      {shippingQuote ? fmt(summary.shipping) : tr('Chưa tính', 'Not calculated')}
                     </p>
                   </div>
 
                   {summary.discount > 0 && (
                     <div className="discount-row">
-                      <span>Giảm giá voucher</span>
+                      <span>{tr('Giảm giá voucher', 'Voucher discount')}</span>
                       <p>-{fmt(summary.discount)}</p>
                     </div>
                   )}
                 </div>
 
                 <div className="summary-total">
-                  <span>Tổng cộng</span>
+                  <span>{tr('Tổng cộng', 'Total')}</span>
                   <strong>{fmt(finalTotal)}</strong>
                 </div>
 
@@ -615,7 +617,7 @@ function CheckoutPage() {
                     type="text"
                     value={voucherCode}
                     onChange={(event) => setVoucherCode(event.target.value.toUpperCase())}
-                    placeholder="Mã giảm giá"
+                    placeholder={tr('Mã giảm giá', 'Voucher code')}
                     disabled={voucherOk}
                     className={voucherOk ? 'voucher-applied' : ''}
                   />
@@ -625,7 +627,7 @@ function CheckoutPage() {
                     onClick={handleApplyVoucher}
                     disabled={voucherOk || !voucherCode.trim()}
                   >
-                    ÁP DỤNG
+                    {tr('ÁP DỤNG', 'APPLY')}
                   </button>
                 </div>
 
@@ -644,19 +646,19 @@ function CheckoutPage() {
                   {placing ? (
                     <>
                       <span className="place-spinner" />
-                      Đang xử lý...
+                      {tr('Đang xử lý...', 'Processing...')}
                     </>
                   ) : form.payment_method === 'vnpay' ? (
-                    'Chuyển đến VNPAY'
+                    tr('Chuyển đến VNPAY', 'Continue to VNPAY')
                   ) : form.payment_method === 'bank' ? (
-                    'Tạo đơn và mã QR'
+                    tr('Tạo đơn và mã QR', 'Create order and QR code')
                   ) : (
-                    '🛡 Đặt hàng COD'
+                    tr('🛡 Đặt hàng COD', '🛡 Place COD order')
                   )}
                 </button>
 
                 <p className="secure-text">
-                  Tổng tiền và phí vận chuyển sẽ được Laravel kiểm tra lại trước khi tạo đơn.
+                  {tr('Tổng tiền và phí vận chuyển sẽ được Laravel kiểm tra lại trước khi tạo đơn.', 'Laravel will verify the total and shipping fee again before creating the order.')}
                 </p>
               </section>
             </aside>

@@ -4,7 +4,7 @@ import axios from 'axios';
 import { FiArrowLeft, FiCheckCircle, FiEye, FiEyeOff, FiMail, FiShield } from 'react-icons/fi';
 import { useLanguage } from '../../context/LanguageContext';
 import './ForgotPassword.css';
-import { API_URL as API_BASE_URL } from '../../config/apiConfig';
+import { API_URL as API_BASE_URL } from '../../config/environment';
 
 const copy = {
     vi: {

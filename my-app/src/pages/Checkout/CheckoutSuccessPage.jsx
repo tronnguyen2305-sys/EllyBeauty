@@ -6,6 +6,7 @@ import Footer from '../../components/Footer/Footer';
 import { clearStoredCartCount } from '../../services/cartEvents';
 import { getCheckoutPayment } from '../../services/checkoutService';
 import './CheckoutSuccessPage.css';
+import { useTranslation } from '../../hooks/useTranslation';
 
 const fmt = (value) => Number(value || 0).toLocaleString('vi-VN') + 'đ';
 
@@ -18,6 +19,9 @@ function readStoredPayment() {
 }
 
 function CheckoutSuccessPage() {
+  const { language, tr } = useTranslation();
+  const locale = language === 'en' ? 'en-US' : 'vi-VN';
+  const fmt = (value) => Number(value || 0).toLocaleString(locale) + 'đ';
   const location = useLocation();
   const [searchParams] = useSearchParams();
 
@@ -113,7 +117,7 @@ function CheckoutSuccessPage() {
         if (!cancelled) {
           setPaymentError(
             requestError.response?.data?.message ||
-            'Chưa lấy được trạng thái thanh toán. Bạn có thể kiểm tra lại trong mục Đơn hàng.'
+            tr('Chưa lấy được trạng thái thanh toán. Bạn có thể kiểm tra lại trong mục Đơn hàng.', 'Unable to retrieve payment status yet. You can check again in My Orders.')
           );
         }
       } finally {
@@ -233,7 +237,7 @@ function CheckoutSuccessPage() {
       setCopied(label);
       window.setTimeout(() => setCopied(''), 1600);
     } catch {
-      setCopied('Không thể sao chép');
+      setCopied(tr('Không thể sao chép', 'Unable to copy'));
     }
   };
 
@@ -248,16 +252,16 @@ function CheckoutSuccessPage() {
 
   const heading =
     status === 'paid'
-      ? 'Thanh toán thành công!'
+      ? tr('Thanh toán thành công!', 'Payment successful!')
       : status === 'failed'
-        ? 'Thanh toán chưa thành công'
+        ? tr('Thanh toán chưa thành công', 'Payment unsuccessful')
         : status === 'expired'
-          ? 'Phiên thanh toán đã hết hạn'
+          ? tr('Phiên thanh toán đã hết hạn', 'Payment session expired')
           : isBankPending
-            ? 'Quét mã để thanh toán'
+            ? tr('Quét mã để thanh toán', 'Scan the code to pay')
             : isVnpayPending
-              ? 'Đang xác nhận thanh toán VNPAY'
-              : 'Đặt hàng COD thành công!';
+              ? tr('Đang xác nhận thanh toán VNPAY', 'Confirming VNPAY payment')
+              : tr('Đặt hàng COD thành công!', 'COD order placed successfully!');
 
   const icon =
     status === 'paid' || status === 'cod'
@@ -281,56 +285,55 @@ function CheckoutSuccessPage() {
           <h1>{heading}</h1>
 
           {loadingPayment && (
-            <p className="payment-loading-text">Đang tải trạng thái giao dịch...</p>
+            <p className="payment-loading-text">{tr('Đang tải trạng thái giao dịch...', 'Loading transaction status...')}</p>
           )}
 
           {!loadingPayment && status === 'cod' && (
             <p>
-              Cảm ơn bạn đã mua sắm tại <strong>Elly Beauty</strong>.
+              {tr('Cảm ơn bạn đã mua sắm tại', 'Thank you for shopping at')} <strong>Elly Beauty</strong>.
               <br />
-              Bạn sẽ thanh toán đúng tổng tiền khi nhận hàng.
+              {tr('Bạn sẽ thanh toán đúng tổng tiền khi nhận hàng.', 'You will pay the exact total when your order is delivered.')}
             </p>
           )}
 
           {!loadingPayment && status === 'paid' && (
-            <p>Giao dịch đã được xác nhận một lần. Đơn hàng đang được xử lý.</p>
+            <p>{tr('Giao dịch đã được xác nhận một lần. Đơn hàng đang được xử lý.', 'The transaction has been confirmed. Your order is being processed.')}</p>
           )}
 
           {!loadingPayment && isVnpayPending && (
-            <p>Hệ thống đang chờ thông báo xác nhận từ VNPAY.</p>
+            <p>{tr('Hệ thống đang chờ thông báo xác nhận từ VNPAY.', 'The system is waiting for payment confirmation from VNPAY.')}</p>
           )}
 
           {!loadingPayment && status === 'failed' && (
             <p>
-              Giao dịch bị hủy, không thành công hoặc dữ liệu trả về không hợp lệ.
-              Đơn hàng chưa được ghi nhận là đã thanh toán.
+              {tr('Giao dịch bị hủy, không thành công hoặc dữ liệu trả về không hợp lệ. Đơn hàng chưa được ghi nhận là đã thanh toán.', 'The transaction was cancelled, failed, or returned invalid data. The order has not been marked as paid.')}
             </p>
           )}
 
           {!loadingPayment && status === 'expired' && (
             <p>
-              Mã thanh toán đã quá thời gian cho phép. Không chuyển tiền bằng mã QR cũ.
+              {tr('Mã thanh toán đã quá thời gian cho phép. Không chuyển tiền bằng mã QR cũ.', 'The payment code has expired. Do not transfer money using the old QR code.')}
             </p>
           )}
 
           <div className="success-code">
-            <span>Mã đơn hàng</span>
+            <span>{tr('Mã đơn hàng', 'Order code')}</span>
             <strong>
-              {paymentInfo?.order_code || orderCode || 'Không tìm thấy mã đơn hàng'}
+              {paymentInfo?.order_code || orderCode || tr('Không tìm thấy mã đơn hàng', 'Order code not found')}
             </strong>
           </div>
 
           {isBankPending && (
             <section className="bank-payment-panel">
               <div className="payment-countdown">
-                Thời gian còn lại: <strong>{countdownText}</strong>
+                {tr('Thời gian còn lại', 'Time remaining')}: <strong>{countdownText}</strong>
               </div>
 
               {bankQrUrl && !qrLoadError ? (
                 <img
                   className="bank-qr-image"
                   src={bankQrUrl}
-                  alt={`QR thanh toán đơn ${paymentInfo?.order_code || orderCode}`}
+                  alt={tr(`QR thanh toán đơn ${paymentInfo?.order_code || orderCode}`, `Payment QR for order ${paymentInfo?.order_code || orderCode}`)}
                   loading="eager"
                   referrerPolicy="no-referrer"
                   onLoad={() => setQrLoadError(false)}
@@ -338,75 +341,74 @@ function CheckoutSuccessPage() {
                 />
               ) : (
                 <div className="payment-status-error">
-                  Không tải được mã QR tự động. Hãy tải lại trang sau khi backend được triển khai,
-                  đồng thời kiểm tra cấu hình BANK_ID, BANK_ACCOUNT_NO và BANK_ACCOUNT_NAME.
+                  {tr('Không tải được mã QR tự động. Hãy tải lại trang sau khi backend được triển khai, đồng thời kiểm tra cấu hình BANK_ID, BANK_ACCOUNT_NO và BANK_ACCOUNT_NAME.', 'Unable to load the QR code automatically. Reload the page after the backend is deployed and check BANK_ID, BANK_ACCOUNT_NO, and BANK_ACCOUNT_NAME settings.')}
                 </div>
               )}
 
               <div className="bank-payment-details">
                 <div>
-                  <span>Ngân hàng</span>
-                  <strong>{paymentInfo.bank_name || 'Chưa cấu hình'}</strong>
+                  <span>{tr('Ngân hàng', 'Bank')}</span>
+                  <strong>{paymentInfo.bank_name || tr('Chưa cấu hình', 'Not configured')}</strong>
                 </div>
 
                 <div>
-                  <span>Số tài khoản</span>
+                  <span>{tr('Số tài khoản', 'Account number')}</span>
                   <button
                     type="button"
-                    onClick={() => copyText(paymentInfo.bank_account_no, 'Số tài khoản')}
+                    onClick={() => copyText(paymentInfo.bank_account_no, tr('Số tài khoản', 'Account number'))}
                   >
-                    {paymentInfo.bank_account_no || 'Chưa cấu hình'}
+                    {paymentInfo.bank_account_no || tr('Chưa cấu hình', 'Not configured')}
                   </button>
                 </div>
 
                 <div>
-                  <span>Chủ tài khoản</span>
-                  <strong>{paymentInfo.bank_account_name || 'Chưa cấu hình'}</strong>
+                  <span>{tr('Chủ tài khoản', 'Account holder')}</span>
+                  <strong>{paymentInfo.bank_account_name || tr('Chưa cấu hình', 'Not configured')}</strong>
                 </div>
 
                 <div>
-                  <span>Số tiền</span>
+                  <span>{tr('Số tiền', 'Amount')}</span>
                   <strong>{fmt(paymentInfo.amount)}</strong>
                 </div>
 
                 <div>
-                  <span>Nội dung</span>
+                  <span>{tr('Nội dung', 'Transfer note')}</span>
                   <button
                     type="button"
-                    onClick={() => copyText(paymentInfo.transfer_content, 'Nội dung')}
+                    onClick={() => copyText(paymentInfo.transfer_content, tr('Nội dung', 'Transfer note'))}
                   >
                     {paymentInfo.transfer_content}
                   </button>
                 </div>
               </div>
 
-              {copied && <div className="copy-notice">Đã sao chép: {copied}</div>}
+              {copied && <div className="copy-notice">{tr('Đã sao chép', 'Copied')}: {copied}</div>}
 
               <p className="bank-warning">
-                Chuyển đúng số tiền và giữ nguyên nội dung. Một mã giao dịch ngân hàng chỉ được dùng để xác nhận một đơn.
+                {tr('Chuyển đúng số tiền và giữ nguyên nội dung. Một mã giao dịch ngân hàng chỉ được dùng để xác nhận một đơn.', 'Transfer the exact amount and keep the transfer note unchanged. A bank transaction can only confirm one order.')}
               </p>
             </section>
           )}
 
           {isVnpayPending && paymentInfo?.payment_url && (
             <a className="btn-vnpay" href={paymentInfo.payment_url}>
-              Mở lại trang thanh toán VNPAY
+              {tr('Mở lại trang thanh toán VNPAY', 'Reopen VNPAY payment')}
             </a>
           )}
 
           {paymentError && <div className="payment-status-error">{paymentError}</div>}
 
           <div className="success-note">
-            Vui lòng lưu mã đơn hàng để tra cứu khi cần hỗ trợ.
+            {tr('Vui lòng lưu mã đơn hàng để tra cứu khi cần hỗ trợ.', 'Keep your order code for reference if you need support.')}
           </div>
 
           <div className="success-actions">
             <Link to="/" className="btn-home">
-              Về trang chủ
+              {tr('Về trang chủ', 'Back to home')}
             </Link>
 
             <Link to="/profile" className="btn-orders">
-              Xem đơn hàng
+              {tr('Xem đơn hàng', 'View orders')}
             </Link>
           </div>
         </div>
