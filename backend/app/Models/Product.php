@@ -6,9 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Cloudinary\Cloudinary;
+use Cloudinary\Configuration\Configuration;
 use App\Models\ProductReview;
 use App\Models\ProductImage;
 use App\Models\ProductColor;
@@ -487,44 +488,45 @@ class Product extends Model
             );
         }
 
-        $mimeExtensionMap = [
-            'image/jpeg' => 'jpg',
-            'image/png'  => 'png',
-            'image/webp' => 'webp',
-        ];
-
         $mimeType = (string) $image->getMimeType();
-        $extension = $mimeExtensionMap[$mimeType] ?? strtolower(
-            $image->getClientOriginalExtension()
-        );
-
-        if (!in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+        if (!in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)) {
             throw new \RuntimeException('Định dạng ảnh không được hỗ trợ.');
         }
 
-        $uploadDirectory = public_path('uploads/products');
-
-        if (!File::isDirectory($uploadDirectory)) {
-            File::makeDirectory($uploadDirectory, 0755, true, true);
-        }
-
-        if (!File::isWritable($uploadDirectory)) {
+        $cloudinaryUrl = trim((string) config('services.cloudinary.url', ''));
+        if ($cloudinaryUrl === '') {
             throw new \RuntimeException(
-                'Thư mục public/uploads/products không có quyền ghi.'
+                'Thiếu cấu hình CLOUDINARY_URL. Hãy cấu hình trong .env và Render Environment.'
             );
         }
 
-        $fileName = (string) Str::uuid() . '.' . $extension;
-        $image->move($uploadDirectory, $fileName);
+        try {
+            $configuration = new Configuration($cloudinaryUrl);
+            $cloudinary = new Cloudinary($configuration);
 
-        $storedFile = $uploadDirectory . DIRECTORY_SEPARATOR . $fileName;
+            $result = $cloudinary->uploadApi()->upload(
+                $image->getRealPath(),
+                [
+                    'resource_type' => 'image',
+                    'folder' => 'ellybeauty/products',
+                    'public_id' => (string) Str::uuid(),
+                    'overwrite' => false,
+                ]
+            );
 
-        if (!File::exists($storedFile)) {
-            throw new \RuntimeException('Không thể lưu tệp ảnh vào máy chủ.');
+            $secureUrl = trim((string) ($result['secure_url'] ?? ''));
+            if ($secureUrl === '') {
+                throw new \RuntimeException('Cloudinary không trả về secure_url.');
+            }
+
+            return $secureUrl;
+        } catch (\Throwable $e) {
+            throw new \RuntimeException(
+                'Không thể upload ảnh lên Cloudinary: ' . $e->getMessage(),
+                0,
+                $e
+            );
         }
-
-        // Cột image_url trong database luôn nhận URL đầy đủ.
-        return url('/uploads/products/' . $fileName);
     }
 
     private static function insertProductImage(int $productId, string $url, bool $isMain): void

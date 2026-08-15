@@ -40,18 +40,32 @@ class ProductImage extends Model
 
         $value = trim((string) $value);
 
-        // Giữ nguyên URL tuyệt đối, data URL hoặc blob URL.
-        if (Str::startsWith($value, ['http://', 'https://', 'data:', 'blob:'])) {
+        // data URL / blob URL giữ nguyên.
+        if (Str::startsWith($value, ['data:', 'blob:'])) {
             return $value;
         }
 
-        // Chuẩn hóa các kiểu đường dẫn cũ thường gặp.
+        // Nếu là URL tuyệt đối.
+        if (Str::startsWith($value, ['http://', 'https://'])) {
+            $host = parse_url($value, PHP_URL_HOST);
+
+            // URL localhost cũ:
+            // http://127.0.0.1:8000/uploads/... -> /uploads/...
+            if (in_array($host, ['127.0.0.1', 'localhost'], true)) {
+                $value = parse_url($value, PHP_URL_PATH) ?? '';
+            } else {
+                // Pinterest, Cloudinary, domain ngoài... giữ nguyên.
+                return $value;
+            }
+        }
+
+        // Chuẩn hóa đường dẫn tương đối.
         $value = str_replace('\\', '/', $value);
         $value = preg_replace('#^(?:\./)+#', '', $value);
         $value = preg_replace('#^public/#', '', $value);
         $value = ltrim($value, '/');
 
-        return rtrim((string) config('app.url'), '/') . '/' . ltrim($value, '/');
+        return rtrim((string) config('app.url'), '/') . '/' . $value;
     }
 
     public function product()

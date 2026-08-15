@@ -37,4 +37,7 @@ return [
     'acne_ai' => [
         'url' => env('ACNE_AI_URL', 'http://127.0.0.1:8001'),
     ],
+    'cloudinary' => [
+        'url' => env('CLOUDINARY_URL'),
+    ],
 ];
