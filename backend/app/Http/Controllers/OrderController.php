@@ -184,12 +184,31 @@ class OrderController extends Controller
     // Controller method trong sơ đồ CapNhatDonHang
     public function validateStatusTransition(string $currentStatus, string $newStatus): bool
     {
-        if ($currentStatus === 'cancelled') return false;
-        if ($currentStatus === 'completed' && $newStatus !== 'completed') return false;
+        if ($currentStatus === 'cancelled') {
+            return false;
+        }
 
+        if ($currentStatus === 'completed' && $newStatus !== 'completed') {
+            return false;
+        }
+
+        /*
+         * Hỗ trợ đồng thời hai tên trạng thái "confirmed" và "processing".
+         *
+         * Frontend hiện dùng:
+         * pending -> confirmed -> shipping -> completed
+         *
+         * Code cũ chỉ khai báo:
+         * pending -> processing -> shipping -> completed
+         *
+         * Vì vậy khi đơn hiện tại là "confirmed" và frontend gửi "shipping",
+         * $allowed[$currentStatus] không tồn tại và API trả 422
+         * "Trạng thái chuyển không hợp lệ".
+         */
         $allowed = [
-            'pending' => ['processing', 'cancelled'],
-            'processing' => ['processing', 'shipping', 'cancelled'],
+            'pending' => ['pending', 'confirmed', 'processing', 'cancelled'],
+            'confirmed' => ['confirmed', 'processing', 'shipping', 'cancelled'],
+            'processing' => ['processing', 'confirmed', 'shipping', 'cancelled'],
             'shipping' => ['shipping', 'completed', 'cancelled'],
             'completed' => ['completed'],
             'cancelled' => ['cancelled'],
