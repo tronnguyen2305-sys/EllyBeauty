@@ -193,20 +193,15 @@ class OrderController extends Controller
         }
 
         /*
-         * Hỗ trợ đồng thời hai tên trạng thái "confirmed" và "processing".
+         * Admin đang hiển thị trạng thái "pending" thành nhãn "Xác nhận".
+         * Vì vậy khi người dùng nhìn thấy "Xác nhận" và chọn "Vận chuyển",
+         * request thực tế có thể là pending -> shipping.
          *
-         * Frontend hiện dùng:
-         * pending -> confirmed -> shipping -> completed
-         *
-         * Code cũ chỉ khai báo:
-         * pending -> processing -> shipping -> completed
-         *
-         * Vì vậy khi đơn hiện tại là "confirmed" và frontend gửi "shipping",
-         * $allowed[$currentStatus] không tồn tại và API trả 422
-         * "Trạng thái chuyển không hợp lệ".
+         * Cho phép pending -> shipping để khớp với giao diện hiện tại.
+         * Đồng thời giữ processing/confirmed để tương thích dữ liệu cũ.
          */
         $allowed = [
-            'pending' => ['pending', 'confirmed', 'processing', 'cancelled'],
+            'pending' => ['pending', 'processing', 'confirmed', 'shipping', 'cancelled'],
             'confirmed' => ['confirmed', 'processing', 'shipping', 'cancelled'],
             'processing' => ['processing', 'confirmed', 'shipping', 'cancelled'],
             'shipping' => ['shipping', 'completed', 'cancelled'],
