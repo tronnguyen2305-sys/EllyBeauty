@@ -40,6 +40,8 @@ ALLOWED_CONTENT_TYPES = {
 # ============================================================
 
 DEFAULT_ORIGINS = [
+    "https://ellybeauty.io.vn",
+    "https://www.ellybeauty.io.vn",
     "https://ellybeauty-frontend.onrender.com",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
