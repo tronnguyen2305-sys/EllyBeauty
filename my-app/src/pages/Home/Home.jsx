@@ -23,14 +23,7 @@ const normalizeLanguage = (value) => (
     String(value || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
 );
 
-/**
- * Đồng bộ ngôn ngữ dữ liệu với chính bộ bản dịch đang hiển thị.
- *
- * Một số phiên bản useTranslation trả về `t` đã đổi sang VI nhưng biến
- * `language` vẫn giữ EN. Khi đó chữ cố định là tiếng Việt, còn API và
- * name/name_en vẫn bị chọn theo tiếng Anh. Ưu tiên nhận diện từ `t` để
- * navbar, danh mục và sản phẩm luôn dùng cùng một ngôn ngữ.
- */
+
 const resolveCurrentLanguage = (language, translations) => {
     const header = translations?.header || {};
     const productLabel = String(
@@ -454,7 +447,7 @@ function Home() {
                 {/* ===== HERO BANNER ===== */}
                 <section className="hero-banner">
                     <div className="hero-content">
-                        <span className="hero-badge">{tr('Tháng 05 siêu deal', 'May super deals')}</span>
+                        <span className="hero-badge">{tr('Tháng 08 siêu deal', 'May super deals')}</span>
                         <h1 className="hero-title">{tr('Cưng chiều da yêu', 'Pamper your skin')}</h1>
                         <p className="hero-sale">SALE UP TO 28%</p>
                         <p className="hero-desc">
