@@ -447,7 +447,7 @@ function Home() {
                 {/* ===== HERO BANNER ===== */}
                 <section className="hero-banner">
                     <div className="hero-content">
-                        <span className="hero-badge">{tr('Tháng 08 siêu deal', 'May super deals')}</span>
+                        <span className="hero-badge">{tr('Tháng 08 siêu deal', 'August super deals')}</span>
                         <h1 className="hero-title">{tr('Cưng chiều da yêu', 'Pamper your skin')}</h1>
                         <p className="hero-sale">SALE UP TO 28%</p>
                         <p className="hero-desc">
